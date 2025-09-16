@@ -60,8 +60,8 @@ async def create_game_logic (max_players: int, private: bool, session: AsyncSess
         raise HTTPException(status_code=404, detail="Cantidad de jugadores insuficiente")
     if max_players > 6:
         raise HTTPException(status_code=404, detail="Cantidad de jugadores excesiva")
-    if max_players < 2:
-        raise HTTPException(status_code=404, detail="Cantidad de jugadores insuficiente")
+    if id is None:
+        raise HTTPException(status_code=404, detail="La partida no existe")
     
     try:
         #id de la partida
@@ -86,3 +86,27 @@ async def create_game_logic (max_players: int, private: bool, session: AsyncSess
         await session.rollback()
         #creación de partida fallida
         raise HTTPException(status_code=500, detail="No se pudo crear la partida")
+    
+
+async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
+    if session is None:
+        raise HTTPException(status_code=500, detail="Error al conectar con el servidor")
+    
+    try:
+        result = await session.execute(select(Game).options(selectinload(Game.players)))
+        games = result.scalars().all()
+
+        games_list = [
+            GameStateResponse(
+                id=game.id,
+                started=game.started,
+                max_players=game.max_players,
+                players=[player.name for player in game.players]
+            )
+            for game in games
+        ]
+
+        return games_list
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail = "Error al listar partidas")

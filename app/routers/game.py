@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.schemas import JoinGameRequest, GameStateResponse
 from app.db.database import get_session
 from app.services.game_service import join_game_logic
+from app.services.game_service import list_games_logic
+from app.services.game_service import create_game_logic
 from app.utils.websockets_manager import manager
 
 
@@ -30,6 +32,12 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str):
             await websocket.receive_text() #mantiene la conexión abierta
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
+
+@router.get("/games", response_model=list[GameStateResponse], status_code=status.HTTP_200_OK)
+async def list_games(session: AsyncSession = Depends(get_session)):
+    return await list_games_logic(session)
+
+        
 
 
 # Creado para probar crear partida
