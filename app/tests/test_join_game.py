@@ -1,0 +1,87 @@
+# pylint: disable=missing-function-docstring
+
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+
+import pytest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from app.schemas.schemas import JoinGameRequest
+from app.services.game_service import join_game_logic
+from app.models.game import Game, Player
+
+@pytest.mark.asyncio
+
+async def test_join_game_success():
+
+    # Simulación de una partida con 1 jugador
+
+    # Acá se crea una partida que puede tener hasta 4 jugadores y todavía no empezó
+    game = Game(id="game1", started = False, max_players=4)
+    game.players = []
+
+    # Mock del request
+    # Se prepara la solicitud para que el jugador "Ana" se una a la partida "game1"
+
+    request = JoinGameRequest(game_id="game1", player_name="Ana")
+
+    # Mock de session.execute() para que devuelva la partida
+    # Se usa mock para simular la sesión de la base de datos y
+    # que devuelve la partida cuando la buscamos
+
+    mock_session = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = game
+    mock_session.execute.return_value = mock_result
+
+    # fake_refresh para simular que después de agregar a "Ana" a la partida,
+    # la lista de jugadores se actualiza para incluir a "Ana"
+    # esto simula el comportamiento de session.refresh que en SQLAlchemy actualiza el
+    # objeto "game" con los datos más recientes de la base de datos.
+    # Esto se usa ya que en el test no hay una base de datos real.
+
+
+    async def fake_refresh(game):
+        game.players.append(Player(name="Ana", game_id="game1"))
+    mock_session.refresh.side_effect = fake_refresh
+
+    # commit y add son síncronos, por eso usar MagicMock
+    mock_session.commit = AsyncMock()
+    mock_session.add = MagicMock()
+
+    # Para evitar usar el WebSocket real, PATCH del manager.broadcast
+    # Se simula el envío de mensajes por WebSocket para que no se use las conexiones
+    # reales en el test.
+    with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+        
+        # Se ejecuta la función que va a unir a "Ana" a la partida
+
+        response = await join_game_logic(request, mock_session)
+
+
+        # Verificaciones:        
+        # Se verifica que la respuesta tenga de forma correcta la información de dicha
+        # partida y que "Ana" se encuentre en la lista de jugadores.
+
+        assert response.id== "game1"
+        assert response.started is False
+        assert response.max_players == 4
+
+        # Se verifica que "Ana" esté en la lista de jugadores y que solo haya
+        # un jugador y que no hayan duplicados.
+
+        #assert any(player.name == "Ana" for player in response.players)
+        assert "Ana" in response.players
+        assert len(response.players) == 1
+
+        # Se comprueba que la base de datos haya guardado el cambio en la base de datos.
+        mock_session.commit.assert_awaited_once()
+
+        # Se asegura que se haya enviado la notificación por WebSockets.
+
+        mock_broadcast.assert_awaited_once_with("game1", {
+            "event": "player_joined",
+            "player": "Ana",
+            "players": ["Ana"]
+        })
