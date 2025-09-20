@@ -1,22 +1,27 @@
-# pylint: disable=missing-function-docstring
+# pylint: disable=missing-function-docstring, wrong-import-position, unused-import
+
+"""
+Tests para la funcionalidad de unirse a partidas en el juego.
+"""
 
 import sys
 import os
+
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+from fastapi import HTTPException
 
 from app.schemas.schemas import JoinGameRequest
 from app.services.game_service import join_game_logic
 from app.models.game import Game, Player
 
-from fastapi import HTTPException
 
 @pytest.mark.asyncio
 async def test_join_game_success():
 
-    # Simulación de una partida con 1 jugador
+    # Simulación de un jugador que pueda unirse a una partida existente
 
     # Acá se crea una partida que puede tener hasta 4 jugadores y todavía no empezó
     game = Game(id="game1", started = False, max_players=4)
@@ -112,4 +117,38 @@ async def test_join_game_not_found():
 
     # Verifica que no se haya intentado agregar o
     # confirmar cambios en la base de datos
+    mock_session.commit.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_join_game_already_started():
+    # Simulación de una partida que ya empezó
+
+    # Se crea una partida que ya empezó
+    game = Game(id="game2", started=True, max_players=4)
+    game.players = [Player(name="Juan", game_id="game2")]
+
+    # Mock del request
+    request = JoinGameRequest(game_id="game2", player_name="Ana")
+
+    # Mock de session.execute() para que devuelva la partida
+    mock_session = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = game
+    mock_session.execute.return_value = mock_result
+
+    # Se ejecuta la función y se espera que lance una excepción
+    with pytest.raises(HTTPException) as excinfo:
+        await join_game_logic(request, mock_session)
+
+    # Verifica que el código de error sea 400
+    # y que el mensaje sea el esperado
+
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.detail == "La partida ya ha comenzado"
+
+    # Verifica que no se haya intentado agregar o
+    # confirmar cambios en la base de datos
+    # Esto asegura que si la partida empez,
+    # no se agreguen más jugadores, ni que se hagan cambios
+    # en la base de datos
     mock_session.commit.assert_not_awaited()
