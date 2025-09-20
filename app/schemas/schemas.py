@@ -12,12 +12,12 @@ class GameStateResponse(BaseModel):
     players: list[str]
 
 class PlayerCreate(BaseModel):
-    nombre: str
-    fecha_nacimiento: date
+    name: str
+    birthdate: date
     avatar: str | None = None
 
 class PlayerResponse(BaseModel):
     id: int
-    nombre: str
-    fecha_nacimiento: date
+    name: str
+    birthdate: date
     avatar: str | None = None

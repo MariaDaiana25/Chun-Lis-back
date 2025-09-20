@@ -4,18 +4,23 @@ from fastapi import HTTPException
 from app.models.player import Player
 from app.schemas.schemas import PlayerCreate, PlayerResponse
 
-async def registrar_player(player: PlayerCreate, session: AsyncSession) -> PlayerResponse:
-    nuevo_player = Player(
-        nombre=player.nombre,
-        fecha_nacimiento=player.fecha_nacimiento,
+async def register_player(player: PlayerCreate, session: AsyncSession) -> PlayerResponse:
+    # Check if name already exists
+    result = await session.execute(select(Player).where(Player.name == player.name))
+    if result.scalars().first():
+        raise HTTPException(status_code=400, detail="Name already registered")
+
+    new_player = Player(
+        name=player.name,
+        birthdate=player.birthdate,
         avatar=player.avatar
     )
-    session.add(nuevo_player)
+    session.add(new_player)
     await session.commit()
-    await session.refresh(nuevo_player)
+    await session.refresh(new_player)
     return PlayerResponse(
-        id=nuevo_player.id,
-        nombre=nuevo_player.nombre,
-        fecha_nacimiento=nuevo_player.fecha_nacimiento,
-        avatar=nuevo_player.avatar
+        id=new_player.id,
+        name=new_player.name,
+        birthdate=new_player.birthdate,
+        avatar=new_player.avatar
     )

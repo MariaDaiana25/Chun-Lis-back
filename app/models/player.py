@@ -4,6 +4,6 @@ from app.db.database import Base
 class Player(Base):
     __tablename__ = "players"
     id = Column(Integer, primary_key=True, autoincrement=True)
-    nombre = Column(String(100), nullable=False)
-    fecha_nacimiento = Column(Date, nullable=False)
+    name = Column(String(100), nullable=False)
+    birthdate = Column(Date, nullable=False)
     avatar = Column(Text, nullable=True)
