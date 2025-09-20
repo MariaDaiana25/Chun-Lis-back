@@ -2,11 +2,11 @@
 
 from sqlalchemy import Column, String, Integer, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
-from sqlalchemy.orm import declarative_base
+
+from app.db.database import Base
+
 
 # Modelos relacionados a partidas y jugadores
-
-Base = declarative_base()
 
 class Game(Base):
     __tablename__ = "games"
@@ -17,6 +17,9 @@ class Game(Base):
 
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
 
+    #Es una lista con todas las manos (cartas) que están en este juego.
+    hands = relationship("Hand", back_populates="game")
+
 class Player(Base):
     __tablename__ = "players"
 
@@ -25,3 +28,7 @@ class Player(Base):
     game_id = Column(String(50), ForeignKey("games.id"))
 
     game = relationship("Game", back_populates="players")
+
+    # El jugador tiene una mano (o sea, sus cartas).
+    # uselist=False significa que es solo UNA mano (no una lista de manos).
+    hand = relationship("Hand", back_populates="player", uselist=False)
