@@ -152,3 +152,34 @@ async def test_join_game_already_started():
     # no se agreguen más jugadores, ni que se hagan cambios
     # en la base de datos
     mock_session.commit.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_join_game_full():
+    # Simulación de una partida llena
+
+    # Se crea una partida que ya tiene el máximo de jugadores
+    game = Game(id="game3", started=False, max_players=2)
+    game.players = [Player(name="Juan", game_id="game3"), Player(name="Pedro", game_id="game3")]
+
+    # Mock del request
+    request = JoinGameRequest(game_id="game3", player_name="Ana")
+    # Mock de session.execute() para que devuelva la partida
+    mock_session = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = game
+    mock_session.execute.return_value = mock_result
+
+    # Se ejecuta la función y se espera que lance una excepción
+    with pytest.raises(HTTPException) as excinfo:
+        await join_game_logic(request, mock_session)
+
+    # Verifica que el código de error sea 400
+    # y que el mensaje sea el esperado
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.detail == "La partida está llena"
+
+    # Verifica que no se haya intentado agregar o
+    # confirmar cambios en la base de datos
+    # Esto asegura que si la partida está llena,
+    # no se agreguen más jugadores, ni que se hagan cambios
+    mock_session.commit.assert_not_awaited()
