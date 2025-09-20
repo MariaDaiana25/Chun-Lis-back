@@ -8,6 +8,8 @@ from app.models.game import Game, Player
 from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
 
+from app.models.hand import Hand
+
 #LÓGICA DE NEGOCIO
 
 async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> GameStateResponse:
@@ -33,6 +35,13 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     #Agregar jugador nuevo
     new_player = Player(name=request.player_name, game_id=request.game_id)
     session.add(new_player)
+    await session.commit()
+
+    # Se actualiza el jugador para obtener el ID
+    await session.refresh(new_player)
+
+    new_hand = Hand(player_id=new_player.id, game_id=request.game_id, cards=[])
+    session.add(new_hand)
     await session.commit()
 
     #Esto actualiza el objeto game con los nuevos datos desde la base de datos (como el nuevo jugador agregado).

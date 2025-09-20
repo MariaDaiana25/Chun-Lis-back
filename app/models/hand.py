@@ -2,6 +2,8 @@ from sqlalchemy import Column, Integer, String, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from app.db.database import Base
 
+from app.models.game import Player
+
 
 class Hand(Base):
     __tablename__ = "hands"
