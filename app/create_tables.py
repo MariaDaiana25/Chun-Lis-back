@@ -1,7 +1,7 @@
 import asyncio
 from app.db.database import engine, Base
 from app.models.game import Game, Player
-from app.models.hand import Base as Hand
+from app.models.hand import Hand
 
 async def create_tables():
     async with engine.begin() as conn:
