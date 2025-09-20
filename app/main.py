@@ -25,3 +25,4 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(game.router, prefix="/game", tags=["game"])
 
 app.include_router(create_game_router, prefix="/game", tags=["game"])
+
