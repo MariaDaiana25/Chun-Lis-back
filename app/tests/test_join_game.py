@@ -11,8 +11,9 @@ from app.schemas.schemas import JoinGameRequest
 from app.services.game_service import join_game_logic
 from app.models.game import Game, Player
 
-@pytest.mark.asyncio
+from fastapi import HTTPException
 
+@pytest.mark.asyncio
 async def test_join_game_success():
 
     # Simulación de una partida con 1 jugador
@@ -85,3 +86,30 @@ async def test_join_game_success():
             "player": "Ana",
             "players": ["Ana"]
         })
+
+@pytest.mark.asyncio
+async def test_join_game_not_found():
+    # Simulación de que la partida no existe
+
+    # Mock del request
+    request = JoinGameRequest(game_id="nonexistent_game", player_name="Ana")
+
+    # Mock de session.execute() para que devuelva None
+    mock_session = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = None
+    mock_session.execute.return_value = mock_result
+
+    # Se ejecuta la función y se espera que lance una excepción
+    with pytest.raises(HTTPException) as excinfo:
+        await join_game_logic(request, mock_session)
+
+    # Verifica que el código de error sea 404
+    # y que el mensaje sea el esperado
+
+    assert excinfo.value.status_code == 404
+    assert excinfo.value.detail == "Partida no encontrada"
+
+    # Verifica que no se haya intentado agregar o
+    # confirmar cambios en la base de datos
+    mock_session.commit.assert_not_awaited()
