@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.schemas import JoinGameRequest, GameStateResponse, PlayerCreate, PlayerResponse
 from app.db.database import get_session
 from app.services.game_service import join_game_logic
-from app.services.player_service import register_player as register_player_service
 from app.utils.websockets_manager import manager
 from app.schemas.schemas import CardResponse
 from app.services.hand_service import obtener_mano_con_validaciones
@@ -32,12 +31,15 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str):
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
 
+@router.get("/games", response_model=list[GameStateResponse], status_code=status.HTTP_200_OK)
+async def list_games(session: AsyncSession = Depends(get_session)):
+    return await list_games_logic(session)
+
+        
+
 
 # Creado para probar crear partida
 
 @router.post("/create-game", status_code=status.HTTP_201_CREATED)
-async def create_game(max_players: int, session: AsyncSession = Depends(get_session)):
-    new_game = Game(id=str(uuid.uuid4()), started=False, max_players=max_players)
-    session.add(new_game)
-    await session.commit()
-    return {"message": "Partida creada", "game_id": new_game.id}
+async def create_game(max_players: int, private: bool, session: AsyncSession = Depends(get_session)):
+    return await create_game_logic(max_players, private, session)
