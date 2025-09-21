@@ -10,3 +10,14 @@ class GameStateResponse(BaseModel):
     started: bool
     max_players: int
     players: list[str]
+
+class PlayerCreate(BaseModel):
+    name: str
+    birthdate: date
+    avatar: str | None = None
+
+class PlayerResponse(BaseModel):
+    id: int
+    name: str
+    birthdate: date
+    avatar: str | None = None
