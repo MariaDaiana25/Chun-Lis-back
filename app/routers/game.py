@@ -6,8 +6,8 @@ from app.schemas.schemas import JoinGameRequest, GameStateResponse
 from app.db.database import get_session
 from app.services.game_service import join_game_logic
 from app.utils.websockets_manager import manager
-
-
+from app.schemas.schemas import CardResponse
+from app.services.hand_service import obtener_mano_con_validaciones
 
 from app.models.game import Game
 
@@ -40,3 +40,14 @@ async def create_game(max_players: int, session: AsyncSession = Depends(get_sess
     session.add(new_game)
     await session.commit()
     return {"message": "Partida creada", "game_id": new_game.id}
+
+# Endpoint de Obtención de Cartas
+@router.get("/games/{game_id}/players/{player_id}/cards", response_model=CardResponse, status_code=200)
+async def get_player_hand(game_id: str,
+                          player_id: int,
+                          current_user_id: int,
+                          is_admin: bool = False,
+                          session: AsyncSession = Depends(get_session)
+                          ):
+    cards = await obtener_mano_con_validaciones(session, game_id, player_id, current_user_id, is_admin)
+    return CardResponse(cards=cards)

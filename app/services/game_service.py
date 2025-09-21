@@ -59,5 +59,6 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
         id=game.id,
         started=game.started,
         max_players=game.max_players,
-        players=[p.name for p in game.players]
+        players=[p.name for p in game.players],
+        player_id=new_player.id  # <-- nuevo campo
     )

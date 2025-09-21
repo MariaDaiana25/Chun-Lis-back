@@ -9,3 +9,7 @@ class GameStateResponse(BaseModel):
     started: bool
     max_players: int
     players: list[str]
+    player_id: int
+
+class CardResponse(BaseModel):
+    cards: list[str]
