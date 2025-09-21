@@ -64,6 +64,7 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
         player_id=new_player.id  # <-- nuevo campo
     )
 
+
 async def create_game_logic (max_players: int, private: bool, session: AsyncSession):
     #Excepciones
     if max_players < 2:
@@ -119,4 +120,4 @@ async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
         return games_list
     except Exception as e:
         await session.rollback()
-        raise HTTPException(status_code=500, detail = "Error al listar partidas")
+        raise HTTPException(status_code=500, detail="Error al listar partidas") from e
