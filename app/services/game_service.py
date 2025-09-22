@@ -1,13 +1,16 @@
 # pylint: disable=missing-function-docstring
 
+from datetime import datetime, date
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from app.schemas.schemas import JoinGameRequest, GameStateResponse
-from app.models.game import Game, Player
+from app.schemas.schemas import JoinGameRequest, GameStateResponse, StartGameRequest, StartGameResponse
+from app.models.game import Game
+from app.models.player import Player
 from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
 import uuid
+import random
 
 from app.models.hand import Hand
 
@@ -34,7 +37,11 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
 
     
     #Agregar jugador nuevo
-    new_player = Player(name=request.player_name, game_id=request.game_id)
+    new_player = Player(
+        name=request.player_name, 
+        game_id=request.game_id,
+        birthdate=date.today()  # Fecha temporal para testing
+    )
     session.add(new_player)
     await session.commit()
 
@@ -121,3 +128,60 @@ async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail="Error al listar partidas") from e
+
+
+async def start_game_logic(game_id: str, request: StartGameRequest, session: AsyncSession):
+    
+    # Primero buscar la partida
+    result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == game_id))
+    game = result.scalars().first()
+
+    if not game:
+        raise HTTPException(status_code=404, detail="La partida no existe")
+        
+    if game.started:            
+        raise HTTPException(status_code=400, detail="La partida ya ha comenzado")
+    
+    if len(game.players) < 3:            
+        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente")
+    
+    #verificar q el jugador q inicia es host
+    host_player = None
+    for player in game.players:
+        if player.id == request.host_id:
+            host_player = player
+            break
+    if not host_player:
+        raise HTTPException(status_code=403, detail="Solo el host puede iniciar la partida")
+        
+    #Determinar orden de turnos
+    AC_birthdate = datetime.strptime("08/15/1890", "%m/%d/%Y").date() #Agatha Christie birthdate
+    first_player = min(game.players, key = lambda p: abs((p.birthdate - AC_birthdate).days))
+    turn_order = [first_player.name]
+    for player in game.players:
+        if player != first_player:
+            turn_order.append(player.name)
+    
+    try:
+        # Cambiar estado de la partida
+        game.started = True
+        await session.commit()
+        
+        # Notificación por WebSocket
+        await manager.broadcast(game_id, {
+            "event": "game_started",
+            "game_id": game_id,
+            "turn_order": turn_order,
+            "players": [p.name for p in game.players]
+        })
+        
+        return StartGameResponse(
+            id=game.id,
+            started=game.started,
+            max_players=game.max_players,
+            players=[p.name for p in game.players],
+            turn_order=turn_order
+        )
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail="No se pudo iniciar la partida") from e

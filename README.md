@@ -32,5 +32,5 @@ Documentación Interactiva SWAGGER: http://127.0.0.1:8000/docs
 
 Navegar hasta la carpeta app/tests y correr:
 
-pytest tests/test_join_game.py
+pytest tests/test_join_game.py (test_{funcionalidad})
 

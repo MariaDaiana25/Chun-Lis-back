@@ -2,11 +2,9 @@
 
 from fastapi import APIRouter, status, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.schemas.schemas import JoinGameRequest, GameStateResponse
+from app.schemas.schemas import JoinGameRequest, GameStateResponse, StartGameRequest, StartGameResponse
 from app.db.database import get_session
-from app.services.game_service import join_game_logic
-from app.services.game_service import list_games_logic
-from app.services.game_service import create_game_logic
+from app.services.game_service import join_game_logic, list_games_logic, create_game_logic, start_game_logic
 # from app.services.player_service import register_player as register_player_service
 from app.utils.websockets_manager import manager
 # from app.schemas.schemas import CardResponse
@@ -38,6 +36,10 @@ async def list_games(session: AsyncSession = Depends(get_session)):
     return await list_games_logic(session)
 
         
+@router.post("/start-game/{game_id}", response_model=GameStateResponse, status_code=status.HTTP_200_OK)
+async def start_game(game_id:str, request: StartGameRequest, session: AsyncSession = Depends(get_session)):
+    return await start_game_logic(game_id, request, session)
+
 
 
 # Creado para probar crear partida
