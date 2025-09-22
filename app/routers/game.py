@@ -35,5 +35,5 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str):
 # Creado para probar crear partida
 
 @router.post("/create-game", status_code=status.HTTP_201_CREATED)
-async def create_game(max_players: int, private: bool, session: AsyncSession = Depends(get_session)):
-    return await create_game_logic(max_players, private, session)
+async def create_game(max_players: int, session: AsyncSession = Depends(get_session)):
+    return await create_game_logic(max_players, session)

@@ -54,14 +54,14 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
         players=[p.name for p in game.players]
     )
 
-async def create_game_logic (max_players: int, private: bool, session: AsyncSession):
+async def create_game_logic (max_players: int, session: AsyncSession):
     #Excepciones
     if max_players < 2:
-        raise HTTPException(status_code=404, detail="Cantidad de jugadores insuficiente")
+        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente")
     if max_players > 6:
-        raise HTTPException(status_code=404, detail="Cantidad de jugadores excesiva")
+        raise HTTPException(status_code=400, detail="Cantidad de jugadores excesiva")
     if max_players < 2:
-        raise HTTPException(status_code=404, detail="Cantidad de jugadores insuficiente")
+        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente")
     
     try:
         #id de la partida
@@ -72,7 +72,6 @@ async def create_game_logic (max_players: int, private: bool, session: AsyncSess
             id = game_id,
             started = False,
             max_players = max_players,
-            private = private,
         )
 
         session.add(new_game)

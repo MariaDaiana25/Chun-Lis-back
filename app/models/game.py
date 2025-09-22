@@ -14,7 +14,6 @@ class Game(Base):
     id = Column(String(50), primary_key=True)
     started = Column(Boolean, default=False)
     max_players = Column(Integer)
-    private = Column(Boolean, default=False)
 
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
 
