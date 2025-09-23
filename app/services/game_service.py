@@ -180,7 +180,8 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
             started=game.started,
             max_players=game.max_players,
             players=[p.name for p in game.players],
-            turn_order=turn_order
+            turn_order=turn_order,
+            current_turn_index=0
         )
     except Exception as e:
         await session.rollback()

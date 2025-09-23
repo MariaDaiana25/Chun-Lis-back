@@ -40,8 +40,6 @@ async def list_games(session: AsyncSession = Depends(get_session)):
 async def start_game(game_id:str, request: StartGameRequest, session: AsyncSession = Depends(get_session)):
     return await start_game_logic(game_id, request, session)
 
-
-
 # Creado para probar crear partida
 
 @router.post("/create-game", status_code=status.HTTP_201_CREATED)

@@ -1,5 +1,7 @@
 from pydantic import BaseModel
 from datetime import date
+from app.models.hand import Hand
+from app.models.player import Player
 
 class JoinGameRequest(BaseModel):
     game_id: str
@@ -32,3 +34,19 @@ class StartGameResponse(BaseModel):
     max_players: int
     players: list[str]
     turn_order: list[str]
+    current_turn_index: int
+
+class DiscardCardRequest(BaseModel):
+    player_id: int
+    game_id: str
+    card_ids: list[str] 
+
+class DiscardCardObligatedRQ(BaseModel):
+    player_id: int
+    game_id: str
+
+class DiscardCardResponse(BaseModel):
+    card_ids: list[str]  
+    remaining_cards_in_hand: int
+    remaining_in_discard_deck: int
+    success: bool

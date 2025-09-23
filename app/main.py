@@ -24,6 +24,8 @@ app = FastAPI(lifespan=lifespan)
 # Registrar los endpoints
 # Agrupa todas las rutas de 'game' bajo /game y en Swagger UI
 app.include_router(game.router, prefix="/game", tags=["game"])
+app.include_router(game.router, prefix="/hand", tags=["hand"])
+
 
 # Habilitar CORS para el frontend en localhost:(a definir)
 app.add_middleware(
