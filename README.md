@@ -30,7 +30,7 @@ Documentación Interactiva SWAGGER: http://127.0.0.1:8000/docs
 
 ## **Como correr TESTS **
 
-Navegar hasta la carpeta app/tests y correr:
+Navegar hasta la carpeta app/tests
 
-pytest tests/test_join_game.py
+Correr: pytest tests/test_join_game.py
 
