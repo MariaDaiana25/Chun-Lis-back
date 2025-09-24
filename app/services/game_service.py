@@ -7,7 +7,6 @@ from app.schemas.schemas import JoinGameRequest, GameStateResponse
 from app.models.game import Game, Player
 from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
-import uuid
 
 # pylint: disable=missing-function-docstring
 
@@ -135,4 +134,38 @@ async def create_game_logic (max_players: int, session: AsyncSession):
         await session.rollback()
         #creación de partida fallida
         raise HTTPException(status_code=500, detail="No se pudo crear la partida")
-    
+
+    try:
+        result = await session.execute(select(Game).options(selectinload(Game.players)))
+        games = result.scalars().all()
+
+        games_list = [
+            GameStateResponse(
+                id=game.id,
+                started=game.started,
+                max_players=game.max_players,
+                players=[player.name for player in game.players]
+            )
+            for game in games
+        ]
+
+        #Notificacion x Websocket Broadcast
+        for game in games:
+            await manager.broadcast(game.id, {
+                "event": "list-games",
+                "games": [
+                    {
+                        "id": g.id,
+                        "started": g.started,
+                        "max_players": g.max_players,
+                        "current_players": len(g.players),
+                        "players": g.players
+                    } for g in games_list
+                ]
+            })
+
+        
+        return games_list
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail="Error al listar partidas") from e

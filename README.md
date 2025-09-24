@@ -28,3 +28,9 @@ URL Base: http://127.0.0.1:8000
 
 Documentación Interactiva SWAGGER: http://127.0.0.1:8000/docs
 
+## **Como correr TESTS **
+
+Navegar hasta la carpeta app/tests y correr:
+
+pytest tests/test_join_game.py (test_{funcionalidad})
+
