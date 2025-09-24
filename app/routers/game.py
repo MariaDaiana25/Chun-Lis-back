@@ -4,7 +4,7 @@ from fastapi import APIRouter, status, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.schemas import JoinGameRequest, GameStateResponse
 from app.db.database import get_session
-from app.services.game_service import join_game_logic
+from app.services.game_service import join_game_logic, list_games_logic
 from app.utils.websockets_manager import manager
 
 
@@ -40,3 +40,7 @@ async def create_game(max_players: int, session: AsyncSession = Depends(get_sess
     session.add(new_game)
     await session.commit()
     return {"message": "Partida creada", "game_id": new_game.id}
+
+@router.get("/list-games", response_model=list[GameStateResponse], status_code=status.HTTP_200_OK)
+async def list_games(session: AsyncSession = Depends(get_session)):
+    return await list_games_logic(session)
