@@ -9,9 +9,11 @@ python -m venv venv
 ```
 
 # Linux/Mac
+
 source venv/bin/activate
 
 # Windows
+
 venv\Scripts\activate
 
 **2. Instalar dependencias**
@@ -32,5 +34,4 @@ Documentación Interactiva SWAGGER: http://127.0.0.1:8000/docs
 
 Navegar hasta la carpeta app/tests
 
-Correr: pytest tests/test_join_game.py
-
+pytest tests/test*join_game.py (test*{funcionalidad})

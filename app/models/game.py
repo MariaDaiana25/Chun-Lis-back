@@ -1,35 +1,48 @@
 # pylint: disable=missing-function-docstring
 
-from sqlalchemy import Column, String, Integer, Boolean, ForeignKey
-from sqlalchemy.orm import relationship
+from fastapi import APIRouter, status, Depends, WebSocket, WebSocketDisconnect
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.schemas.schemas import JoinGameRequest, GameStateResponse, PlayerCreate, PlayerResponse
+from app.db.database import get_session
+from app.services.game_service import join_game_logic
+from app.services.player_service import register_player as register_player_service
+from app.utils.websockets_manager import manager
 
-from app.db.database import Base
 
 
-# Modelos relacionados a partidas y jugadores
+from app.models.game import Game
 
-class Game(Base):
-    __tablename__ = "games"
+import uuid
 
-    id = Column(String(50), primary_key=True)
-    started = Column(Boolean, default=False)
-    max_players = Column(Integer)
-    private = Column(Boolean, default=False)
+#SOLO DEFINE RUTAS
 
-    players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
+router = APIRouter()
 
-    #Es una lista con todas las manos (cartas) que están en este juego.
-    hands = relationship("Hand", back_populates="game")
+@router.post("/join-game", response_model=GameStateResponse, status_code=status.HTTP_200_OK)
+async def join_game(request: JoinGameRequest, session: AsyncSession = Depends(get_session)):
+    return await join_game_logic(request, session)
 
-class Player(Base):
-    __tablename__ = "players"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String(100), nullable=False)
-    game_id = Column(String(50), ForeignKey("games.id"))
+@router.websocket("/ws/{game_id}")
+async def websocket_endpoint(websocket: WebSocket, game_id: str):
+    await manager.connect(game_id, websocket)
+    try:
+        while True:
+            await websocket.receive_text() #mantiene la conexión abierta
+    except WebSocketDisconnect:
+        manager.disconnect(game_id, websocket)
 
-    game = relationship("Game", back_populates="players")
 
-    # El jugador tiene una mano (o sea, sus cartas).
-    # uselist=False significa que es solo UNA mano (no una lista de manos).
-    hand = relationship("Hand", back_populates="player", uselist=False)
+# Creado para probar crear partida
+
+@router.post("/create-game", status_code=status.HTTP_201_CREATED)
+async def create_game(max_players: int, session: AsyncSession = Depends(get_session)):
+    new_game = Game(id=str(uuid.uuid4()), started=False, max_players=max_players)
+    session.add(new_game)
+    await session.commit()
+    return {"message": "Partida creada", "game_id": new_game.id}
+
+
+@router.post("/players/login", response_model=PlayerResponse, status_code=status.HTTP_201_CREATED)
+async def register_player_endpoint(player: PlayerCreate, session: AsyncSession = Depends(get_session)):
+    return await register_player_service(player, session)

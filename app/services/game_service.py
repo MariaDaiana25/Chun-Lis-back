@@ -7,9 +7,6 @@ from app.schemas.schemas import JoinGameRequest, GameStateResponse
 from app.models.game import Game, Player
 from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
-import uuid
-
-from app.models.hand import Hand
 
 #LÓGICA DE NEGOCIO
 
@@ -38,13 +35,6 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     session.add(new_player)
     await session.commit()
 
-    # Se actualiza el jugador para obtener el ID
-    await session.refresh(new_player)
-
-    new_hand = Hand(player_id=new_player.id, game_id=request.game_id, cards=[])
-    session.add(new_hand)
-    await session.commit()
-
     #Esto actualiza el objeto game con los nuevos datos desde la base de datos (como el nuevo jugador agregado).
     await session.refresh(game)
 
@@ -60,44 +50,10 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
         id=game.id,
         started=game.started,
         max_players=game.max_players,
-        players=[p.name for p in game.players],
-        player_id=new_player.id  # <-- nuevo campo
+        players=[p.name for p in game.players]
     )
 
 
-async def create_game_logic (max_players: int, private: bool, session: AsyncSession):
-    #Excepciones
-    if max_players < 2:
-        raise HTTPException(status_code=404, detail="Cantidad de jugadores insuficiente")
-    if max_players > 6:
-        raise HTTPException(status_code=404, detail="Cantidad de jugadores excesiva")
-    if id is None:
-        raise HTTPException(status_code=404, detail="La partida no existe")
-    
-    try:
-        #id de la partida
-        game_id = str(uuid.uuid4())
-
-        #Crear partida
-        new_game =  Game( 
-            id = game_id,
-            started = False,
-            max_players = max_players,
-            private = private,
-        )
-
-        session.add(new_game)
-        await session.commit()
-
-        #id partida creada
-        return {"id": game_id}
-    
-    except:
-        #rollback para no persisitir datos de una creación fallida
-        await session.rollback()
-        #creación de partida fallida
-        raise HTTPException(status_code=500, detail="No se pudo crear la partida")
-    
 
 async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
     if session is None:
@@ -117,7 +73,24 @@ async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
             for game in games
         ]
 
+        #Notificacion x Websocket Broadcast
+        for game in games:
+            await manager.broadcast(game.id, {
+                "event": "list-games",
+                "games": [
+                    {
+                        "id": g.id,
+                        "started": g.started,
+                        "max_players": g.max_players,
+                        "current_players": len(g.players),
+                        "players": g.players
+                    } for g in games_list
+                ]
+            })
+
+        
         return games_list
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail="Error al listar partidas") from e
+
