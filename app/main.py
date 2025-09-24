@@ -6,7 +6,7 @@ from app.routers import game
 from app.models.game import Base
 from app.db.database import engine
 
-from app.routers.game import router as create_game_router  # si lo pusiste en otro archivo
+#from app.routers.game import router as create_game_router  # si lo pusiste en otro archivo
 
 @asynccontextmanager
 
@@ -24,4 +24,4 @@ app = FastAPI(lifespan=lifespan)
 # Agrupa todas las rutas de 'game' bajo /game y en Swagger UI
 app.include_router(game.router, prefix="/game", tags=["game"])
 
-app.include_router(create_game_router, prefix="/game", tags=["game"])
+#app.include_router(create_game_router, prefix="/game", tags=["game"])

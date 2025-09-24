@@ -3,10 +3,13 @@
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from app.schemas.schemas import JoinGameRequest, GameStateResponse
-from app.models.game import Game, Player
+from app.schemas.schemas import JoinGameRequest, GameStateResponse, StartGameRequest, StartGameResponse
+from app.models.game import Game
+from app.models.player import Player
 from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
+import uuid
+from datetime import datetime
 
 #LÓGICA DE NEGOCIO
 
@@ -79,11 +82,11 @@ async def create_game_logic (max_players: int, private: bool, session: AsyncSess
         #id partida creada
         return {"id": game_id}
     
-    except:
+    except Exception as exc:
         #rollback para no persisitir datos de una creación fallida
         await session.rollback()
         #creación de partida fallida
-        raise HTTPException(status_code=500, detail="No se pudo crear la partida")
+        raise HTTPException(status_code=500, detail="No se pudo crear la partida") from exc
 
 
 

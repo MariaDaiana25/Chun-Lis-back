@@ -1,8 +1,13 @@
 
+import pytest
 from unittest.mock import AsyncMock, MagicMock
+from fastapi.testclient import TestClient
+
 from app.services.player_service import register_player
 from app.schemas.schemas import PlayerCreate
-import pytest
+
+from app.main import app
+from app.db.database import engine, Base
 
 class MockScalar:
     def __init__(self, value):
@@ -47,10 +52,6 @@ async def test_register_player_service_duplicate_name():
     assert "Name already registered" in str(exc.value)
 
 
-import pytest
-from fastapi.testclient import TestClient
-from app.main import app
-from app.db.database import engine, Base
 
 def setup_module(module):
     import asyncio
