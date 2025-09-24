@@ -10,58 +10,12 @@ from sqlalchemy.orm import selectinload
 import uuid
 
 #LÓGICA DE NEGOCIO
-
-async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> GameStateResponse:
-    
-    #Buscar Partida
-    result = await session.execute(select(Game).options(selectinload(Game.players)).
-                                   where(Game.id == request.game_id))
-    game = result.scalars().first()
-
-    if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
-    
-    if game.started:
-        raise HTTPException(status_code=400, detail="La partida ya ha comenzado")
-    
-    if len(game.players) >= game.max_players:
-        raise HTTPException(status_code=400, detail="La partida está llena")
-
-    if any(player.name == request.player_name for player in game.players):
-        raise HTTPException(status_code=400, detail="El jugador ya está en la partida")
-
-    
-    #Agregar jugador nuevo
-    new_player = Player(name=request.player_name, game_id=request.game_id)
-    session.add(new_player)
-    await session.commit()
-
-    #Esto actualiza el objeto game con los nuevos datos desde la base de datos (como el nuevo jugador agregado).
-    await session.refresh(game)
-
-    #Notificación por Websocket Broadcast
-    await manager.broadcast(request.game_id, {
-        "event": "player_joined",
-        "player": request.player_name,
-        "players": [p.name for p in game.players]
-    })
-
-    #Devuelve el estado de la partida
-    return GameStateResponse(
-        id=game.id,
-        started=game.started,
-        max_players=game.max_players,
-        players=[p.name for p in game.players]
-    )
-
 async def create_game_logic (max_players: int, session: AsyncSession):
     #Excepciones
     if max_players < 2:
         raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente")
     if max_players > 6:
         raise HTTPException(status_code=400, detail="Cantidad de jugadores excesiva")
-    if max_players < 2:
-        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente")
     
     try:
         #id de la partida
