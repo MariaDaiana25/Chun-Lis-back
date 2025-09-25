@@ -32,3 +32,15 @@ class StartGameResponse(BaseModel):
     players: list[str]
     turn_order: list[str]
     current_turn_index: int
+
+class DiscardCardRequest(BaseModel):
+    player_id: int
+    game_id: str
+    card_ids: list[str] 
+
+
+class DiscardCardResponse(BaseModel):
+    card_ids: list[str]  
+    remaining_cards_in_hand: int
+    remaining_in_discard_deck: int
+    success: bool
