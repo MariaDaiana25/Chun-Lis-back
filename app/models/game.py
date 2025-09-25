@@ -15,6 +15,10 @@ class Game(Base):
     started = Column(Boolean, default=False)
     max_players = Column(Integer)
     private = Column(Boolean, default=False)
+    #Informacion de la partida
+    turn_order = Column(JSON, default=[])
+    current_turn_index = Column(Integer, default=0) 
+    discard_pile = Column(JSON, default=[]) 
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
     #Es una lista con todas las manos (cartas) que están en este juego.
