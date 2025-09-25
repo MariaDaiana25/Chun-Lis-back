@@ -7,10 +7,7 @@ from app.db.database import get_session
 from app.services.game_service import join_game_logic, list_games_logic, start_game_logic, create_game_logic
 from app.utils.websockets_manager import manager
 
-
-
-from app.models.game import Game
-
+from app.models.game_model import Game
 import uuid
 
 #SOLO DEFINE RUTAS

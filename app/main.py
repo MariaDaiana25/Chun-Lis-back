@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.routers import game
 from app.routers import hand
-from app.models.game import Base
+from app.models.game_model import Base
 from app.db.database import engine
 
 #from app.routers.game import router as create_game_router  # si lo pusiste en otro archivo

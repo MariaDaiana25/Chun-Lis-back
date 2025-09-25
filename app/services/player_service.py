@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from fastapi import HTTPException
-from app.models.player import Player
+from app.models.player_model import Player
 from app.schemas.schemas import PlayerCreate, PlayerResponse
 
 async def register_player(player: PlayerCreate, session: AsyncSession) -> PlayerResponse:

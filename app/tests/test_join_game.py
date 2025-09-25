@@ -15,8 +15,8 @@ from fastapi import HTTPException
 
 from app.schemas.schemas import JoinGameRequest
 from app.services.game_service import join_game_logic
-from app.models.game import Game
-from app.models.player import Player
+from app.models.game_model import Game
+from app.models.player_model import Player
 
 
 @pytest.mark.asyncio

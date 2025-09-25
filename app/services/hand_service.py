@@ -2,9 +2,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
-from app.models.hand import Hand
-from app.models.game import Game
-from app.models.player import Player
+from app.models.hand_model import Hand
+from app.models.game_model import Game
+from app.models.player_model import Player
 
 from fastapi import HTTPException
 from app.schemas.schemas import DiscardCardRequest, DiscardCardResponse

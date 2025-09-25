@@ -2,7 +2,7 @@ from sqlalchemy import Column, Integer, String, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from app.db.database import Base
 
-from app.models.player import Player
+from app.models.player_model import Player
 
 
 class Hand(Base):

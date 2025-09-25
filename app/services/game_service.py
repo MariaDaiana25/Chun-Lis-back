@@ -4,9 +4,9 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.schemas.schemas import JoinGameRequest, GameStateResponse, StartGameRequest, StartGameResponse
-from app.models.game import Game
-from app.models.player import Player
-from app.models.hand import Hand
+from app.models.game_model import Game
+from app.models.player_model import Player
+from app.models.hand_model import Hand
 from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
 import uuid

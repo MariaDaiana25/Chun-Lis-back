@@ -8,9 +8,10 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock
 from fastapi import HTTPException
 
-from app.models.hand import Hand
-from app.models.game import Game
-from app.models.player import Player
+from app.models.hand_model import Hand
+from app.models.game_model import Game
+from app.models.player_model import Player
+
 from app.services.hand_service import obtener_mano, obtener_mano_con_validaciones
 
 
