@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.routers import game
 from app.routers import hand
+from app.routers import player
 from app.models.game_model import Base
 from app.db.database import engine
 
@@ -23,9 +24,12 @@ app = FastAPI(lifespan=lifespan)
 
 # Registrar los endpoints
 # Agrupa todas las rutas de 'game' bajo /game y en Swagger UI
-app.include_router(game.router, prefix="/game", tags=["game"])
+
+app.include_router(player.router, prefix="/player", tags=["Player"])
+
+app.include_router(game.router, prefix="/game", tags=["Game"])
 
 #app.include_router(create_game_router, prefix="/game", tags=["game"])
 
-app.include_router(hand.router, prefix="/game", tags=["hands"])
+app.include_router(hand.router, prefix="/game", tags=["Hands"])
 
