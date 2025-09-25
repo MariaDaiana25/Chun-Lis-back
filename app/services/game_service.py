@@ -6,6 +6,7 @@ from sqlalchemy.future import select
 from app.schemas.schemas import JoinGameRequest, GameStateResponse, StartGameRequest, StartGameResponse
 from app.models.game import Game
 from app.models.player import Player
+from app.models.hand import Hand
 from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
 import uuid
@@ -38,15 +39,24 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     session.add(new_player)
     await session.commit()
 
+    # Se actualiza el jugador para obtener el ID
+    await session.refresh(new_player)
+
+    new_hand = Hand(player_id=new_player.id, game_id=request.game_id, cards=[])
+    session.add(new_hand)
+    await session.commit()
+
     #Esto actualiza el objeto game con los nuevos datos desde la base de datos (como el nuevo jugador agregado).
     await session.refresh(game)
 
+    #Notificación por Websocket Broadcast
     await manager.broadcast(request.game_id, {
         "event": "player_joined",
         "player": request.player_name,
         "players": [p.name for p in game.players]
     })
 
+    #Devuelve el estado de la partida
     return GameStateResponse(
         id=game.id,
         started=game.started,
