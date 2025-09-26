@@ -2,9 +2,22 @@
 
 from fastapi import APIRouter, status, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.schemas.schemas import JoinGameRequest, GameStateResponse, StartGameRequest, StartGameResponse
+from app.schemas.schemas import (
+    JoinGameRequest,
+    GameStateResponse,
+    StartGameRequest,
+    StartGameResponse,
+    EndTurnResponse,
+    EndTurnRequest
+    )
 from app.db.database import get_session
-from app.services.game_service import join_game_logic, list_games_logic, start_game_logic, create_game_logic
+from app.services.game_service import (
+    join_game_logic,
+    list_games_logic,
+    start_game_logic,
+    create_game_logic,
+    end_turn_logic
+    )
 from app.utils.websockets_manager import manager
 
 from app.models.game_model import Game
@@ -40,3 +53,8 @@ async def create_game(max_players: int, private: bool, session: AsyncSession = D
 @router.get("/list-games", response_model=list[GameStateResponse], status_code=status.HTTP_200_OK)
 async def list_games(session: AsyncSession = Depends(get_session)):
     return await list_games_logic(session)
+
+# TERMINAR TURNO
+@router.post("/end-turn", response_model=EndTurnResponse, status_code=status.HTTP_200_OK)
+async def end_turn(request: EndTurnRequest, session: AsyncSession = Depends(get_session)) -> EndTurnResponse:
+    return await end_turn_logic(request, session)
