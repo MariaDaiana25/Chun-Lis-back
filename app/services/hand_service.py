@@ -68,6 +68,16 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
     if not player or player.game_id != request.game_id:
         raise HTTPException(status_code=404, detail="Jugador no está en la partida")
 
+
+#==================================================================================        
+    # VERIFICA QUE SEA EL TURNO DEL JUGADOR
+
+    if game.turn_order and len(game.turn_order) > 0:
+        current_player_name = game.turn_order[game.current_turn_index]
+        if player.name != current_player_name:
+            raise HTTPException(status_code=403, detail="No es tu turno")
+
+#==================================================================================
     result_hand = await session.execute(
         select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id)
     )

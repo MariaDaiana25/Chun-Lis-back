@@ -17,7 +17,7 @@ class Game(Base):
     private = Column(Boolean, default=False)
     #Informacion de la partida
     turn_order = Column(JSON, default=[])
-    current_turn_index = Column(Integer, default=0) 
+    current_turn_index = Column(Integer, default=0) # Indice del jugador con turno actualizado
     discard_pile = Column(JSON, default=[]) 
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
