@@ -23,3 +23,6 @@ class Game(Base):
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
     #Es una lista con todas las manos (cartas) que están en este juego.
     hands = relationship("Hand", back_populates="game")
+    #Cartas disponibles y tomadas del mazo
+    deck = Column(JSON,default=[])
+    draw_cards = Column(JSON,default=[])
