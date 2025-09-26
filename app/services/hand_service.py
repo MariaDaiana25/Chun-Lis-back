@@ -134,3 +134,14 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail="Error al descartar cartas") from e
+
+
+# async def descarte_carta_obligatorio(request, session: AsyncSession) -> DiscardCardResponse:
+    """Descarte obligatorio - usa la misma lógica que descarte normal"""
+    # Convertir el request a DiscardCardRequest si es necesario
+#    normal_request = DiscardCardRequest(
+#        player_id=request.player_id,
+#        game_id=request.game_id,
+#        card_ids=request.card_ids
+#    )
+#    return await descarte_carta(normal_request, session)
