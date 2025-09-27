@@ -5,8 +5,13 @@ class JoinGameRequest(BaseModel):
     game_id: str
     player_name: str
 
+class GameCreateRequest(BaseModel):
+   name: str
+   max_players: int
+
 class GameStateResponse(BaseModel):
     id: str
+    host_id: int | None = None
     started: bool
     max_players: int
     players: list[str]

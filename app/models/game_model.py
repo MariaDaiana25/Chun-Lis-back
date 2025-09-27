@@ -10,12 +10,12 @@ from app.db.database import Base
 
 class Game(Base):
     __tablename__ = "games"
-    #Burocracia de Sistema
+    #Estado de la partida
     id = Column(String(50), primary_key=True)
     started = Column(Boolean, default=False)
     max_players = Column(Integer)
     private = Column(Boolean, default=False)
-    #Informacion de la partida
+    #Informacion relacionada al juego
     turn_order = Column(JSON, default=[])
     current_turn_index = Column(Integer, default=0) # Indice del jugador con turno actualizado
     discard_pile = Column(JSON, default=[]) 
