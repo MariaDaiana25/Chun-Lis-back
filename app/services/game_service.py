@@ -10,7 +10,8 @@ from app.schemas.schemas import (
     StartGameResponse,
     EndTurnRequest,
     EndTurnResponse,
-    GameCreateRequest)
+    GameCreateRequest,
+    GameCreateResponse)
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -22,8 +23,20 @@ from datetime import datetime
 #LÓGICA DE NEGOCIO
 
 async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> GameStateResponse:
+    """
+    CAMBIO IMPORTANTE: Ahora join_game usa jugadores YA REGISTRADOS en lugar de crear nuevos
     
-    #Buscar Partida
+    Flujo anterior:
+    - join_game creaba un nuevo jugador con el nombre dado
+    - Problema: jugadores duplicados en BD
+    
+    Flujo actual:
+    - join_game busca un jugador registrado por player_id
+    - Reutiliza el registro existente
+    - Más consistente con create_game que también usa player_id
+    """
+    
+    # Buscar la partida
     result = await session.execute(select(Game).options(selectinload(Game.players)).
                                    where(Game.id == request.game_id))
     game = result.scalars().first()
@@ -37,20 +50,23 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     if len(game.players) >= game.max_players:
         raise HTTPException(status_code=400, detail="La partida está llena")
 
-    if any(player.name == request.player_name for player in game.players):
+    # CAMBIO: Buscar el jugador registrado por ID en lugar de crear uno nuevo
+    player = await session.get(Player, request.player_id)
+    if not player:
+        raise HTTPException(status_code=404, detail=f"Jugador con ID {request.player_id} no encontrado")
+    
+    # Verificar que el jugador no esté ya en otra partida
+    if player.game_id is not None:
+        raise HTTPException(status_code=400, detail=f"El jugador {player.name} ya está en una partida")
+
+    # Verificar que el jugador no esté ya en ESTA partida
+    if any(p.id == request.player_id for p in game.players):
         raise HTTPException(status_code=400, detail="El jugador ya está en la partida")
 
-    
-    #Agregar jugador nuevo
-    new_player = Player(name=request.player_name, game_id=request.game_id)
-    session.add(new_player)
-    await session.commit()
-
-    # Se actualiza el jugador para obtener el ID
-    await session.refresh(new_player)
-
-    new_hand = Hand(player_id=new_player.id, game_id=request.game_id, cards=[])
-    session.add(new_hand)
+    # CAMBIO: En lugar de crear nuevo jugador, actualizar el existente
+    # Antes: new_player = Player(name=request.player_name, game_id=request.game_id)
+    # Ahora: Reutilizar jugador registrado
+    player.game_id = request.game_id
     await session.commit()
 
     #Esto actualiza el objeto game con los nuevos datos desde la base de datos (como el nuevo jugador agregado).
@@ -59,7 +75,7 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     #Notificación por Websocket Broadcast
     await manager.broadcast(request.game_id, {
         "event": "player_joined",
-        "player": request.player_name,
+        "player": player.name,  # CAMBIO: Usar player.name en lugar de request.player_name
         "players": [p.name for p in game.players]
     })
 
@@ -73,43 +89,52 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
 
 
 
-async def create_game_logic (request: GameCreateRequest, session: AsyncSession):
+async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -> GameCreateResponse:
+    """
+    Crear partida según Jira:
+    - Crea la partida 
+    - Une al creador como anfitrión
+    - Crea su mano
+    - Devuelve solo el ID
+    """
     if request.max_players < 2:
-        raise HTTPException(status_code=404, detail="Cantidad de jugadores insuficiente")
+        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente")
     if request.max_players > 6:
-        raise HTTPException(status_code=404, detail="Cantidad de jugadores excesiva")
+        raise HTTPException(status_code=400, detail="Cantidad de jugadores excesiva")
     
     try:
+        # Verificar que el jugador existe
+        host_player = await session.get(Player, request.player_id)
+        if not host_player:
+            raise HTTPException(status_code=404, detail=f"Jugador con ID {request.player_id} no encontrado")
+        
+        # Verificar que el jugador no esté ya en otra partida
+        if host_player.game_id is not None:
+            raise HTTPException(status_code=400, detail=f"El jugador {host_player.name} ya está en la partida {host_player.game_id}")
+        
         game_id = str(uuid.uuid4())
         
-        new_host = Player(name=request.name, game_id=game_id)
-        session.add(new_host)
-        await session.commit()
-        
-        await session.refresh(new_host)
-        
-        new_game = Game( 
-            id = game_id,
-            name = request.name,
-            started = False,
-            max_players = request.max_players,
-            host_id = new_host.id
+        # Crear la partida
+        new_game = Game(
+            id=game_id,
+            started=False,
+            max_players=request.max_players,
+            private=request.private,
+            host_id=request.player_id
         )
 
         session.add(new_game)
         await session.commit()
         
-        new_hand = Hand(player_id=new_host.id, game_id=game_id, cards=[])
-        session.add(new_hand)
+        # Unir al creador a la partida (actualizar su game_id)
+        host_player.game_id = game_id
         await session.commit()
 
-        await session.refresh(new_game)
+        return GameCreateResponse(id=game_id)
 
-        return GameStateResponse(id=new_game.id,
-                                 started=new_game.started,
-                                 max_players=new_game.max_players,
-                                 players=[new_host.name])
-
+    except HTTPException:
+        await session.rollback()
+        raise
     except Exception as exc:
         await session.rollback()
         raise HTTPException(status_code=500, detail="No se pudo crear la partida") from exc
@@ -165,8 +190,8 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
     if game.started:            
         raise HTTPException(status_code=400, detail="La partida ya ha comenzado")
     
-    if len(game.players) < 3:            
-        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente")
+    if len(game.players) < 2:            
+        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente para iniciar")
     
     host_player = None
     for player in game.players:
@@ -185,6 +210,13 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
     
     try:
         game.started = True
+        game.turn_order = turn_order  # Guardar el orden de turnos
+        
+        # Crear manos para todos los jugadores
+        for player in game.players:
+            new_hand = Hand(player_id=player.id, game_id=game_id, cards=[])
+            session.add(new_hand)
+        
         await session.commit()
         
         await manager.broadcast(game_id, {

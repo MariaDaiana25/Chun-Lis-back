@@ -2,6 +2,7 @@
 
 """
 Tests para la funcionalidad de unirse a partidas en el juego.
+ACTUALIZADO: Tests ajustados para usar player_id en lugar de player_name
 """
 
 import sys
@@ -22,83 +23,132 @@ from app.models.player_model import Player
 @pytest.mark.asyncio
 async def test_join_game_success():
 
-    # Simulación de un jugador que pueda unirse a una partida existente
+    # CAMBIO: Ahora join_game usa un jugador EXISTENTE en lugar de crear uno nuevo
 
     # Acá se crea una partida que puede tener hasta 4 jugadores y todavía no empezó
-    game = Game(id="game1", started = False, max_players=4)
+    game = Game(id="game1", started=False, max_players=4, host_id=1)
     game.players = []
 
-    # Mock del request
-    # Se prepara la solicitud para que el jugador "Ana" se una a la partida "game1"
+    # CAMBIO: Mock de jugador existente que se quiere unir
+    existing_player = Player(id=2, name="Ana", birthdate="1995-05-15", game_id=None)
 
-    request = JoinGameRequest(game_id="game1", player_name="Ana")
+    # CAMBIO: Mock del request - ahora usa player_id
+    request = JoinGameRequest(game_id="game1", player_id=2)
 
-    # Mock de session.execute() para que devuelva la partida
-    # Se usa mock para simular la sesión de la base de datos y
-    # que devuelve la partida cuando la buscamos
+    # Mock de session
+    mock_session = AsyncMock()
+    
+    # Mock session.execute() para que devuelva la partida
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = game
+    mock_session.execute.return_value = mock_result
+    
+    # CAMBIO: Mock session.get() para devolver el jugador existente
+    mock_session.get.return_value = existing_player
+    
+    mock_session.commit = AsyncMock()
+
+    # fake_refresh para simular que después de agregar a "Ana" a la partida,
+    # la lista de jugadores se actualiza para incluir a "Ana"
+    async def fake_refresh(game_obj):
+        game_obj.players.append(existing_player)
+    mock_session.refresh.side_effect = fake_refresh
+
+    # Para evitar usar el WebSocket real, PATCH del manager.broadcast
+    with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+        
+        # Se ejecuta la función que va a unir a "Ana" a la partida
+        response = await join_game_logic(request, mock_session)
+
+        # Verificaciones:        
+        assert response.id == "game1"
+        assert response.started is False
+        assert response.max_players == 4
+
+        # Se verifica que "Ana" esté en la lista de jugadores
+        assert "Ana" in response.players
+        assert len(response.players) == 1
+
+        # CAMBIO: Verificar que buscó el jugador por ID
+        mock_session.get.assert_called_once_with(Player, 2)
+        
+        # Se comprueba que la base de datos haya guardado el cambio
+        mock_session.commit.assert_awaited_once()
+
+        # Se asegura que se haya enviado la notificación por WebSockets
+        mock_broadcast.assert_awaited_once_with("game1", {
+            "event": "player_joined",
+            "player": "Ana",  # CAMBIO: Ahora usa existing_player.name
+            "players": ["Ana"]
+        })
+
+@pytest.mark.asyncio
+async def test_join_game_player_not_found():
+    # NUEVO: Test para jugador que no existe
+
+    game = Game(id="game1", started=False, max_players=4, host_id=1)
+    game.players = []
+
+    request = JoinGameRequest(game_id="game1", player_id=999)
 
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
+    mock_session.get.return_value = None  # Jugador no existe
 
-    # fake_refresh para simular que después de agregar a "Ana" a la partida,
-    # la lista de jugadores se actualiza para incluir a "Ana"
-    # esto simula el comportamiento de session.refresh que en SQLAlchemy actualiza el
-    # objeto "game" con los datos más recientes de la base de datos.
-    # Esto se usa ya que en el test no hay una base de datos real.
+    # Se espera que lance una excepción HTTP 404
+    with pytest.raises(HTTPException) as excinfo:
+        await join_game_logic(request, mock_session)
 
-
-    async def fake_refresh(game):
-        game.players.append(Player(name="Ana", game_id="game1"))
-    mock_session.refresh.side_effect = fake_refresh
-
-    # commit y add son síncronos, por eso usar MagicMock
-    mock_session.commit = AsyncMock()
-    mock_session.add = MagicMock()
-
-    # Para evitar usar el WebSocket real, PATCH del manager.broadcast
-    # Se simula el envío de mensajes por WebSocket para que no se use las conexiones
-    # reales en el test.
-    with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
-        
-        # Se ejecuta la función que va a unir a "Ana" a la partida
-
-        response = await join_game_logic(request, mock_session)
+    assert excinfo.value.status_code == 404
+    assert "Jugador con ID 999 no encontrado" in excinfo.value.detail
 
 
-        # Verificaciones:        
-        # Se verifica que la respuesta tenga de forma correcta la información de dicha
-        # partida y que "Ana" se encuentre en la lista de jugadores.
+@pytest.mark.asyncio
+async def test_join_game_player_already_in_another_game():
+    # NUEVO: Test para jugador que ya está en otra partida
 
-        assert response.id== "game1"
-        assert response.started is False
-        assert response.max_players == 4
+    game = Game(id="game1", started=False, max_players=4, host_id=1)
+    game.players = []
 
-        # Se verifica que "Ana" esté en la lista de jugadores y que solo haya
-        # un jugador y que no hayan duplicados.
+    # Jugador que ya está en otra partida
+    existing_player = Player(id=2, name="Ana", birthdate="1995-05-15", game_id="otra-partida")
 
-        #assert any(player.name == "Ana" for player in response.players)
-        assert "Ana" in response.players
-        assert len(response.players) == 1
+    request = JoinGameRequest(game_id="game1", player_id=2)
 
-        # Se comprueba que la base de datos haya guardado el cambio en la base de datos.
-        mock_session.commit.assert_awaited_once()
+    mock_session = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = game
+    mock_session.execute.return_value = mock_result
+    mock_session.get.return_value = existing_player
 
-        # Se asegura que se haya enviado la notificación por WebSockets.
+    # Se espera que lance una excepción HTTP 400
+    with pytest.raises(HTTPException) as excinfo:
+        await join_game_logic(request, mock_session)
 
-        mock_broadcast.assert_awaited_once_with("game1", {
-            "event": "player_joined",
-            "player": "Ana",
-            "players": ["Ana"]
-        })
+    assert excinfo.value.status_code == 400
+    assert "El jugador Ana ya está en una partida" in excinfo.value.detail
+
 
 @pytest.mark.asyncio
 async def test_join_game_not_found():
     # Simulación de que la partida no existe
 
-    # Mock del request
-    request = JoinGameRequest(game_id="nonexistent_game", player_name="Ana")
+    request = JoinGameRequest(game_id="game-inexistente", player_id=1)
+
+    mock_session = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = None  # Partida no existe
+    mock_session.execute.return_value = mock_result
+
+    # Se espera que lance una excepción HTTP 404
+    with pytest.raises(HTTPException) as excinfo:
+        await join_game_logic(request, mock_session)
+
+    assert excinfo.value.status_code == 404
+    assert excinfo.value.detail == "Partida no encontrada"
+    request = JoinGameRequest(game_id="nonexistent_game", player_id=1)
 
     # Mock de session.execute() para que devuelva None
     mock_session = AsyncMock()
@@ -129,13 +179,17 @@ async def test_join_game_already_started():
     game.players = [Player(name="Juan", game_id="game2")]
 
     # Mock del request
-    request = JoinGameRequest(game_id="game2", player_name="Ana")
-
-    # Mock de session.execute() para que devuelva la partida
+    request = JoinGameRequest(game_id="game2", player_id=2)
+    
+    # Mock de session
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
+    
+    # Mock jugador existente
+    existing_player = Player(id=2, name="Ana", birthdate="1995-05-15", game_id=None)
+    mock_session.get.return_value = existing_player
 
     # Se ejecuta la función y se espera que lance una excepción
     with pytest.raises(HTTPException) as excinfo:
@@ -163,12 +217,17 @@ async def test_join_game_full():
     game.players = [Player(name="Juan", game_id="game3"), Player(name="Pedro", game_id="game3")]
 
     # Mock del request
-    request = JoinGameRequest(game_id="game3", player_name="Ana")
-    # Mock de session.execute() para que devuelva la partida
+    request = JoinGameRequest(game_id="game3", player_id=3)
+    
+    # Mock de session
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
+    
+    # Mock jugador existente que quiere unirse
+    existing_player = Player(id=3, name="Carlos", birthdate="1990-01-01", game_id=None)
+    mock_session.get.return_value = existing_player
 
     # Se ejecuta la función y se espera que lance una excepción
     with pytest.raises(HTTPException) as excinfo:
@@ -187,32 +246,32 @@ async def test_join_game_full():
 
 @pytest.mark.asyncio
 async def test_join_game_duplicate_player():
-    # Simulación de un jugador que ya está en la partida
+    # CAMBIO: Este test ya no es relevante porque ahora verificamos por player_id
+    # y la lógica cambió. En su lugar, probamos que un jugador ya en la partida no pueda unirse
+    
+    # Se crea una partida con un jugador con ID=1
+    existing_player_in_game = Player(id=1, name="Ana", birthdate="1995-05-15", game_id="game4")
+    game = Game(id="game4", started=False, max_players=4, host_id=1)
+    game.players = [existing_player_in_game]
 
-    # Se crea una partida con un jugador "Ana"
-    game = Game(id="game4", started=False, max_players=4)
-    game.players = [Player(name="Ana", game_id="game4")]
+    # Mock del request - el mismo jugador intenta unirse de nuevo
+    request = JoinGameRequest(game_id="game4", player_id=1)
 
-    # Mock del request
-    request = JoinGameRequest(game_id="game4", player_name="Ana")
-
-    # Mock de session.execute() para que devuelva la partida
+    # Mock de session
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
+    
+    # Mock del jugador que ya está en la partida
+    mock_session.get.return_value = existing_player_in_game
 
     # Se ejecuta la función y se espera que lance una excepción
     with pytest.raises(HTTPException) as excinfo:
         await join_game_logic(request, mock_session)
 
     # Verifica que el código de error sea 400
-    # y que el mensaje sea el esperado
     assert excinfo.value.status_code == 400
-    assert excinfo.value.detail == "El jugador ya está en la partida"
-
-    # Verifica que no se haya intentado agregar o
-    # confirmar cambios en la base de datos
-    # Esto asegura que si el jugador ya está en la partida,
+    assert "El jugador Ana ya está en una partida" in excinfo.value.detail
     # no se agreguen más jugadores, ni que se hagan cambios
     mock_session.commit.assert_not_awaited()
