@@ -12,7 +12,7 @@ from app.models.hand_model import Hand
 from app.models.game_model import Game
 from app.models.player_model import Player
 
-from app.services.hand_service import obtener_mano, obtener_mano_sin_validaciones
+from app.services.hand_service import obtener_mano, obtener_mano_simple
 
 
 
@@ -40,7 +40,7 @@ async def test_obtener_mano_no_encontrada():
     assert resultado is None
 
 @pytest.mark.asyncio
-async def test_obtener_mano_sin_validaciones_success():
+async def test_obtener_mano_simple_success():
     """Test obtener mano sin validaciones exitoso"""
     game = Game(id="game1")
     player = Player(id=1, name="Test", game_id="game1")
@@ -59,26 +59,26 @@ async def test_obtener_mano_sin_validaciones_success():
 
     mock_session.execute.side_effect = [mock_player_result, mock_hand_result]
 
-    result = await obtener_mano_sin_validaciones(mock_session, "game1", 1)
+    result = await obtener_mano_simple(mock_session, "game1", 1)
     
     assert result == ["AS", "KH", "2D"]
 
 
 @pytest.mark.asyncio
-async def test_obtener_mano_sin_validaciones_game_not_found():
+async def test_obtener_mano_simple_game_not_found():
     """Test partida no encontrada sin autenticacion"""
     mock_session = AsyncMock()
     mock_session.get.return_value = None
 
     with pytest.raises(HTTPException) as exc_info:
-        await obtener_mano_sin_validaciones(mock_session, "nonexistent", 1)
+        await obtener_mano_simple(mock_session, "nonexistent", 1)
     
     assert exc_info.value.status_code == 404
     assert "Partida no encontrada" in str(exc_info.value.detail)
 
 
 @pytest.mark.asyncio
-async def test_obtener_mano_sin_validaciones_player_not_found():
+async def test_obtener_mano_simple_player_not_found():
 
     """Test jugador no encontrado en la partida sin autenticacion"""
 
@@ -92,14 +92,14 @@ async def test_obtener_mano_sin_validaciones_player_not_found():
     mock_session.execute.return_value = mock_player_result
 
     with pytest.raises(HTTPException) as exc_info:
-        await obtener_mano_sin_validaciones(mock_session, "game1", 999)
+        await obtener_mano_simple(mock_session, "game1", 999)
     
     assert exc_info.value.status_code == 404
     assert "Jugador no encontrado en la partida" in str(exc_info.value.detail)
 
 
 @pytest.mark.asyncio
-async def test_obtener_mano_sin_validaciones_hand_not_found():
+async def test_obtener_mano_simple_hand_not_found():
 
     """Test mano no encontrada sin autenticacion"""
     game = Game(id="game1")
@@ -119,7 +119,7 @@ async def test_obtener_mano_sin_validaciones_hand_not_found():
     mock_session.execute.side_effect = [mock_player_result, mock_hand_result]
 
     with pytest.raises(HTTPException) as exc_info:
-        await obtener_mano_sin_validaciones(mock_session, "game1", 1)
+        await obtener_mano_simple(mock_session, "game1", 1)
     
     assert exc_info.value.status_code == 404
     assert "Mano no encontrada" in str(exc_info.value.detail)
