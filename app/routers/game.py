@@ -8,7 +8,9 @@ from app.schemas.schemas import (
     StartGameRequest,
     StartGameResponse,
     EndTurnResponse,
-    EndTurnRequest
+    EndTurnRequest,
+    SecretsDistributeRequest,
+    SecretsDistributeResponse
     )
 from app.db.database import get_session
 from app.services.game_service import (
@@ -16,7 +18,8 @@ from app.services.game_service import (
     list_games_logic,
     start_game_logic,
     create_game_logic,
-    end_turn_logic
+    end_turn_logic,
+    repartir_secretos
     )
 from app.utils.websockets_manager import manager
 
@@ -58,3 +61,7 @@ async def list_games(session: AsyncSession = Depends(get_session)):
 @router.post("/end-turn", response_model=EndTurnResponse, status_code=status.HTTP_200_OK)
 async def end_turn(request: EndTurnRequest, session: AsyncSession = Depends(get_session)) -> EndTurnResponse:
     return await end_turn_logic(request, session)
+
+@router.post("/repartir-secretos", response_model=SecretsDistributeResponse, status_code=status.HTTP_200_OK)
+async def repartir_secretos_endpoint(request: SecretsDistributeRequest, session: AsyncSession = Depends(get_session)) -> SecretsDistributeResponse:
+    return await repartir_secretos(request, session)

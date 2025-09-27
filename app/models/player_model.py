@@ -1,4 +1,4 @@
-from sqlalchemy import Column, ForeignKey, String, Integer, Date, Text
+from sqlalchemy import Column, ForeignKey, String, Integer, Date, Text, JSON
 from app.db.database import Base
 from sqlalchemy.orm import relationship
 
@@ -10,7 +10,8 @@ class Player(Base):
     avatar = Column(Text, nullable=True)
 
     game_id = Column(String(50), ForeignKey("games.id"), nullable=False)
-    
+
+    secrets = Column(JSON, nullable=True)
     # Relaciones
     game = relationship("Game", back_populates="players")
     hand = relationship("Hand", back_populates="player", uselist=False)

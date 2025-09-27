@@ -64,3 +64,13 @@ class EndTurnResponse(BaseModel):
     next_player_name: str
     current_turn_index: int
     total_players: int
+
+class SecretsDistributeRequest(BaseModel):
+    game_id: str
+    player_ids: list[int]
+
+class SecretsDistributeResponse(BaseModel):
+    game_id: str
+    murderer_id: int
+    accomplice_id: int | None
+    players_secrets: dict[int, list[dict]]

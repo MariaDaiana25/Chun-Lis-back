@@ -1,5 +1,7 @@
 # pylint: disable=missing-function-docstring
 
+import json
+import os
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -10,7 +12,9 @@ from app.schemas.schemas import (
     StartGameResponse,
     EndTurnRequest,
     EndTurnResponse,
-    GameCreateRequest)
+    GameCreateRequest,
+    SecretsDistributeRequest,
+    SecretsDistributeResponse)
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -18,6 +22,7 @@ from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
 import uuid
 from datetime import datetime
+from random import random
 
 #LÓGICA DE NEGOCIO
 
@@ -296,3 +301,103 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail="Error al terminar el turno") from e
+    
+
+    
+async def repartir_secretos(request: SecretsDistributeRequest, session: AsyncSession)-> SecretsDistributeResponse:
+    result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
+    game = result.scalars().first()
+
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+    if not game.started:
+        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
+    
+    try:
+        secrets_file_path = os.path.join(os.path.dirname(__file__), "..", "models", "cards_and_secrets", "secrets.json")
+        with open(secrets_file_path, 'r', encoding='utf-8') as f:
+            secrets_data = json.load(f)
+        
+        varios_secrets = [secret for secret in secrets_data["secrets"] 
+                         if secret["name"] == "Varios"]
+        
+        murderer_secret = next((secret for secret in secrets_data["secrets"] 
+                               if secret["name"] == "Your'e the Murderer!"), None)
+        accomplice_secret = next((secret for secret in secrets_data["secrets"] 
+                                if secret["name"] == "Your'e the Accomplice!"), None)
+        
+        player_ids_list = list(request.player_ids)
+        #Designar el asesino
+        murderer_id = random.choice(player_ids_list)
+        
+        accomplice_id = None
+        if len(player_ids_list) >= 5:
+            remaining_players = [pid for pid in player_ids_list if pid != murderer_id]
+            accomplice_id = random.choice(remaining_players)
+        
+        normal_players_count = len(player_ids_list)
+        if murderer_id:
+            normal_players_count -= 1
+        if accomplice_id:
+            normal_players_count -= 1
+
+        secrets_needed = normal_players_count * 3 + 2  # +2 para asesino y cómplice
+        available_secrets = varios_secrets.copy()
+        while len(available_secrets) < secrets_needed:
+            available_secrets.extend(varios_secrets)
+        
+        # Mezclar los secretos disponibles
+        random.shuffle(available_secrets)
+        
+        secret_index = 0
+        
+        #Repartir secretos
+        for player_id in player_ids_list:
+            player = await session.get(Player, player_id)
+            if player:
+                if player_id == murderer_id:
+                    # Asesino: secreto especial + 2 "Varios"
+                    player_secrets = [murderer_secret] if murderer_secret else []
+                    for _ in range(2):
+                        if secret_index < len(available_secrets):
+                            player_secrets.append(available_secrets[secret_index])
+                            secret_index += 1
+                    player.secrets = player_secrets
+                elif player_id == accomplice_id:
+                    # Cómplice: secreto especial + 2 "Varios"
+                    player_secrets = [accomplice_secret] if accomplice_secret else []
+                    for _ in range(2):
+                        if secret_index < len(available_secrets):
+                            player_secrets.append(available_secrets[secret_index])
+                            secret_index += 1
+                    player.secrets = player_secrets
+                else:
+                    # Jugadores normales: 3 "Varios"
+                    player_secrets = []
+                    for _ in range(3):
+                        if secret_index < len(available_secrets):
+                            player_secrets.append(available_secrets[secret_index])
+                            secret_index += 1
+                    player.secrets = player_secrets
+        
+        await session.commit()
+
+        await manager.broadcast(request.game_id, {
+            "event": "secrets_distributed",
+            "murderer_id": murderer_id,
+            "accomplice_id": accomplice_id,
+            "secrets": {p.id: p.secrets for p in game.players}
+        })
+        
+        return SecretsDistributeResponse(
+            game_id=request.game_id,
+            murderer_id=murderer_id,
+            accomplice_id=accomplice_id,
+            players_secrets={p.id: p.secrets for p in game.players}
+        )
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail="Error al repartir secretos") from e
+    
+
