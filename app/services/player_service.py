@@ -8,7 +8,7 @@ async def register_player(player: PlayerCreate, session: AsyncSession) -> Player
     # Check if name already exists
     result = await session.execute(select(Player).where(Player.name == player.name))
     if result.scalars().first():
-        raise HTTPException(status_code=400, detail="Name already registered")
+        raise HTTPException(status_code=400, detail="Nombre ya registrado")
 
     new_player = Player(
         name=player.name,

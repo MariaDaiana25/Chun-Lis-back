@@ -47,7 +47,7 @@ async def test_register_player_service_duplicate_name():
     player_data = PlayerCreate(name="Guile", birthdate="1985-06-01", avatar="https://example.com/guile.png")
     with pytest.raises(Exception) as exc:
         await register_player(player_data, mock_session)
-    assert "Name already registered" in str(exc.value)
+    assert "Nombre ya registrado" in str(exc.value)
 
 
 def setup_module(module):
@@ -90,4 +90,4 @@ def test_register_duplicate_name():
         "avatar": "https://example.com/ryu2.png"
     })
     assert response2.status_code == 400
-    assert response2.json()["detail"] == "Name already registered"
+    assert response2.json()["detail"] == "Nombre ya registrado"
