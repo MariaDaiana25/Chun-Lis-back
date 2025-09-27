@@ -184,7 +184,13 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
             turn_order.append(player.name)
     
     try:
+        # Actualizar el estado de la partida
         game.started = True
+        game.turn_order = turn_order
+        game.current_turn_index = 0
+        
+        # Marcar el objeto como modificado(dirty) y guardar cambios (Importante)
+        session.add(game)
         await session.commit()
         
         await manager.broadcast(game_id, {
@@ -254,6 +260,8 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
                 next_player = p
                 break
         
+        # Marcar el objeto como modificado y guardar los cambios
+        session.add(game)
         await session.commit()
 
         # Notificación por WebSocket
