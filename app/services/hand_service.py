@@ -133,8 +133,6 @@ async def tomar_carta (request:DrawCardRequest, session: AsyncSession) -> DrawCa
         select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id)
     )
     game = result_game.scalars().first()
-    if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
     if not game.started:
         raise HTTPException(status_code=400, detail="La partida no ha comenzado")
 
