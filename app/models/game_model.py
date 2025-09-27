@@ -15,6 +15,7 @@ class Game(Base):
     started = Column(Boolean, default=False)
     max_players = Column(Integer)
     private = Column(Boolean, default=False)
+    host_id = Column(Integer, nullable=True)  # ID del anfitrión (sin FK para evitar referencia circular)
     #Informacion relacionada al juego
     turn_order = Column(JSON, default=[])
     current_turn_index = Column(Integer, default=0) # Indice del jugador con turno actualizado

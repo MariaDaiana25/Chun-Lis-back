@@ -8,7 +8,9 @@ from app.schemas.schemas import (
     StartGameRequest,
     StartGameResponse,
     EndTurnResponse,
-    EndTurnRequest
+    EndTurnRequest,
+    GameCreateRequest,
+    GameCreateResponse
     )
 from app.db.database import get_session
 from app.services.game_service import (
@@ -45,9 +47,9 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str):
 async def start_game(game_id:str, request: StartGameRequest, session: AsyncSession = Depends(get_session)):
     return await start_game_logic(game_id, request, session)
 
-@router.post("/create-game", status_code=status.HTTP_201_CREATED)
-async def create_game(max_players: int, private: bool, session: AsyncSession = Depends(get_session)):
-    return await create_game_logic(max_players, private, session)
+@router.post("/create-game", response_model=GameCreateResponse, status_code=status.HTTP_201_CREATED)
+async def create_game(request: GameCreateRequest, session: AsyncSession = Depends(get_session)):
+    return await create_game_logic(request, session)
 
 
 @router.get("/list-games", response_model=list[GameStateResponse], status_code=status.HTTP_200_OK)

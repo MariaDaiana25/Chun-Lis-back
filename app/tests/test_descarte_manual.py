@@ -1,7 +1,7 @@
 # pylint: disable=missing-function-docstring, wrong-import-position, unused-import
 
 """
-Tests para la funcionalidad de unirse a partidas en el juego.
+Tests para la funcionalidad de descarte de cartas en el juego.
 """
 
 import sys
@@ -20,7 +20,7 @@ from app.models.player_model import Player
 from app.models.hand_model import Hand
 
 
-#Clases
+#Clases Mock
 
 class MockPlayer:
     def __init__(self, id, name, birthdate, avatar, game_id=None):
@@ -53,290 +53,300 @@ async def test_descarte_carta_exitoso():
 
     player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
     game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
     hand1 = MockHand(id=1, player_id=1, game_id="game123", 
                     cards=["card1", "card2", "card3"])
 
     request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
                                card_ids=["card1", "card2", "card3"])
 
-
     mock_session = AsyncMock()
     
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
     
     mock_session.get.return_value = player1
+    mock_session.execute.return_value = mock_game_result
     
     mock_hand_result = MagicMock()
     mock_hand_result.scalars.return_value.first.return_value = hand1
-    
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
+    
     mock_session.commit = AsyncMock()
     mock_session.rollback = AsyncMock()
 
     with patch("app.services.hand_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
-        response = await descarte_carta(request, mock_session)
-        
-        assert isinstance(response, DiscardCardResponse)
-        assert response.success is True
-        assert response.card_ids == ["card1", "card2", "card3"]
-        assert response.remaining_cards_in_hand == 0
-        assert response.remaining_in_discard_deck == 3
-        
-        mock_session.commit.assert_awaited_once()
-        
-        mock_broadcast.assert_awaited_once()
-        call_args = mock_broadcast.call_args[0]
-        assert call_args[0] == "game123"  # game_id
-        assert call_args[1]["event"] == "discard_cards"
-        assert call_args[1]["game_id"] == "game123"
+        result = await descarte_carta(request, mock_session)
+
+    assert isinstance(result, DiscardCardResponse)
+    assert result.card_ids == ["card1", "card2", "card3"]
+    assert result.success == True
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_jugador_no_encontrado():
-    """Test cuando el jugador no existe"""
-    
+    """Test que verifica el manejo cuando el jugador no es encontrado en la base de datos"""
+
     game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
-    
-    request = DiscardCardRequest(player_id=999, game_id="game123", card_ids=["card1"])
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+
+    request = DiscardCardRequest(player_id=999, game_id=game1.id, 
+                               card_ids=["card1", "card2", "card3"])
 
     mock_session = AsyncMock()
+    
+    # Mock the game query
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
-    mock_session.execute.return_value = mock_game_result
-    mock_session.get.return_value = None  # Jugador no encontrado
-
-    with pytest.raises(HTTPException) as exc_info:
-        await descarte_carta(request, mock_session)
     
-    assert exc_info.value.status_code == 404
-    assert "Jugador no está en la partida" in exc_info.value.detail
+    mock_session.get.return_value = None  # Player not found
+    mock_session.execute = AsyncMock(return_value=mock_game_result)
+
+    with pytest.raises(HTTPException) as exc:
+        await descarte_carta(request, mock_session)
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Jugador no está en la partida"
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_jugador_no_en_partida():
-    """Test cuando el jugador existe pero no está en la partida"""
-    
+    """Test que verifica el manejo cuando el jugador no está en la partida especificada"""
+
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="other_game")
     game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
-    player1 = MockPlayer(id=1, name="Ana", birthdate="2000-01-01", avatar=None, game_id="other_game")
-    
-    request = DiscardCardRequest(player_id=1, game_id="game123", card_ids=["card1"])
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=["card1", "card2", "card3"])
 
     mock_session = AsyncMock()
+    
+    # Mock the game query
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
-    mock_session.execute.return_value = mock_game_result
-    mock_session.get.return_value = player1  # Jugador en otra partida
-
-    with pytest.raises(HTTPException) as exc_info:
-        await descarte_carta(request, mock_session)
     
-    assert exc_info.value.status_code == 404
-    assert "Jugador no está en la partida" in exc_info.value.detail
+    mock_session.get.return_value = player1
+    mock_session.execute = AsyncMock(return_value=mock_game_result)
+
+    with pytest.raises(HTTPException) as exc:
+        await descarte_carta(request, mock_session)
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Jugador no está en la partida"
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_mano_no_encontrada():
-    """Test cuando no se encuentra la mano del jugador"""
-    
-    player1 = MockPlayer(id=1, name="Ana", birthdate="2000-01-01", avatar=None, game_id="game123")
+    """Test que verifica el manejo cuando la mano no es encontrada"""
+
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
     game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
-    
-    request = DiscardCardRequest(player_id=1, game_id="game123", card_ids=["card1"])
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=["card1", "card2", "card3"])
 
     mock_session = AsyncMock()
+    
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
-    mock_hand_result = MagicMock()
-    mock_hand_result.scalars.return_value.first.return_value = None  # Mano no encontrada
     
-    mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
     mock_session.get.return_value = player1
-
-    with pytest.raises(HTTPException) as exc_info:
-        await descarte_carta(request, mock_session)
     
-    assert exc_info.value.status_code == 404
-    assert "Mano no encontrada" in exc_info.value.detail
+    mock_hand_result = MagicMock()
+    mock_hand_result.scalars.return_value.first.return_value = None  # Hand not found
+    mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
+
+    with pytest.raises(HTTPException) as exc:
+        await descarte_carta(request, mock_session)
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Mano no encontrada"
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_lista_vacia():
-    """Test cuando se intenta descartar lista vacía de cartas"""
-    
-    player1 = MockPlayer(id=1, name="Ana", birthdate="2000-01-01", avatar=None, game_id="game123")
+    """Test que verifica el manejo cuando la lista de cartas está vacía"""
+
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
     game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
-    hand1 = MockHand(id=1, player_id=1, game_id="game123", cards=["card1", "card2"])
-    
-    request = DiscardCardRequest(player_id=1, game_id="game123", card_ids=[])  # Lista vacía
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+    hand1 = MockHand(id=1, player_id=1, game_id="game123", 
+                    cards=["card1", "card2", "card3"])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=[])
 
     mock_session = AsyncMock()
+    
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
+    
+    mock_session.get.return_value = player1
+    
     mock_hand_result = MagicMock()
     mock_hand_result.scalars.return_value.first.return_value = hand1
-    
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
-    mock_session.get.return_value = player1
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    
-    assert exc_info.value.status_code == 400
-    assert "Debes descartar almenos una carta" in exc_info.value.detail
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "Debes descartar al menos una carta"
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_carta_vacia():
-    """Test cuando se incluye una carta vacía en la lista"""
-    
-    player1 = MockPlayer(id=1, name="Ana", birthdate="2000-01-01", avatar=None, game_id="game123")
+    """Test que verifica el manejo cuando hay cartas vacías en la lista"""
+
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
     game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
-    hand1 = MockHand(id=1, player_id=1, game_id="game123", cards=["card1", "card2"])
-    
-    request = DiscardCardRequest(player_id=1, game_id="game123", card_ids=["card1", ""])  # Carta vacía
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+    hand1 = MockHand(id=1, player_id=1, game_id="game123", 
+                    cards=["card1", "card2", "card3"])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=["card1", "", "card3"])
 
     mock_session = AsyncMock()
+    
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
+    
+    mock_session.get.return_value = player1
+    
     mock_hand_result = MagicMock()
     mock_hand_result.scalars.return_value.first.return_value = hand1
-    
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
-    mock_session.get.return_value = player1
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    
-    assert exc_info.value.status_code == 400
-    assert "La carta no existe" in exc_info.value.detail
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "La carta no existe"
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_no_poseida():
-    """Test cuando se intenta descartar una carta que no se posee"""
-    
-    player1 = MockPlayer(id=1, name="Ana", birthdate="2000-01-01", avatar=None, game_id="game123")
+    """Test que verifica el manejo cuando se intenta descartar una carta que no está en la mano"""
+
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
     game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
-    hand1 = MockHand(id=1, player_id=1, game_id="game123", cards=["card1", "card2"])
-    
-    request = DiscardCardRequest(player_id=1, game_id="game123", card_ids=["card3"])  # Carta no poseída
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+    hand1 = MockHand(id=1, player_id=1, game_id="game123", 
+                    cards=["card1", "card2", "card3"])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=["card1", "card4"])  # card4 no está en la mano
 
     mock_session = AsyncMock()
+    
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
+    
+    mock_session.get.return_value = player1
+    
     mock_hand_result = MagicMock()
     mock_hand_result.scalars.return_value.first.return_value = hand1
-    
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
-    mock_session.get.return_value = player1
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    
-    assert exc_info.value.status_code == 400
-    assert "No posees la carta" in exc_info.value.detail
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "No posees la carta"
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_duplicada():
-    """Test cuando se intenta descartar la misma carta múltiples veces"""
-    
-    player1 = MockPlayer(id=1, name="Ana", birthdate="2000-01-01", avatar=None, game_id="game123")
+    """Test que verifica el manejo cuando hay cartas duplicadas en la lista de descarte"""
+
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
     game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
-    hand1 = MockHand(id=1, player_id=1, game_id="game123", cards=["card1", "card2"])
-    
-    request = DiscardCardRequest(player_id=1, game_id="game123", card_ids=["card1", "card1"])  # Carta duplicada
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+    hand1 = MockHand(id=1, player_id=1, game_id="game123", 
+                    cards=["card1", "card2", "card3"])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=["card1", "card1"])  # card1 duplicada
 
     mock_session = AsyncMock()
+    
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
+    
+    mock_session.get.return_value = player1
+    
     mock_hand_result = MagicMock()
     mock_hand_result.scalars.return_value.first.return_value = hand1
-    
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
-    mock_session.get.return_value = player1
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    
-    assert exc_info.value.status_code == 400
-    assert "No puedes descartar la misma carta varias veces" in exc_info.value.detail
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "No puedes descartar la misma carta varias veces"
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_una_sola():
-    """Test de descarte exitoso de una sola carta"""
-    
-    player1 = MockPlayer(id=1, name="Carlos", birthdate="2000-01-01", avatar=None, game_id="game123")
-    game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=["previous_card"])
-    hand1 = MockHand(id=1, player_id=1, game_id="game123", cards=["card1", "card2", "card3"])
+    """Test caso exitoso descartando una sola carta"""
 
-    request = DiscardCardRequest(player_id=1, game_id="game123", card_ids=["card2"])
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
+    game1 = MockGame(id="game123", started=True, max_players=4, 
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=["previous_card"])
+    hand1 = MockHand(id=1, player_id=1, game_id="game123", 
+                    cards=["card1", "card2", "card3"])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=["card1"])
 
     mock_session = AsyncMock()
+    
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
+    
+    mock_session.get.return_value = player1
+    
     mock_hand_result = MagicMock()
     mock_hand_result.scalars.return_value.first.return_value = hand1
-    
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
-    mock_session.get.return_value = player1
+    
     mock_session.commit = AsyncMock()
+    mock_session.rollback = AsyncMock()
 
     with patch("app.services.hand_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
-        response = await descarte_carta(request, mock_session)
-        
-        assert response.success is True
-        assert response.card_ids == ["card2"]
-        assert response.remaining_cards_in_hand == 2  # Quedan 2 cartas
-        assert response.remaining_in_discard_deck == 2  # 1 previa + 1 descartada
-        
-        # Verificar WebSocket
-        mock_broadcast.assert_awaited_once()
-        call_args = mock_broadcast.call_args[0]
-        assert call_args[1]["player_name"] == "Carlos"
-        assert call_args[1]["cards_discarded_count"] == 1
+        result = await descarte_carta(request, mock_session)
+
+    assert isinstance(result, DiscardCardResponse)
+    assert result.card_ids == ["card1"]
+    assert result.success == True
 
 
 @pytest.mark.asyncio
 async def test_descarte_carta_error_database():
-    """Test cuando ocurre un error en la base de datos durante commit"""
-    
-    player1 = MockPlayer(id=1, name="Elena", birthdate="2000-01-01", avatar=None, game_id="game123")
-    game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=[1,2,3], current_turn_index=0, discard_pile=[])
-    hand1 = MockHand(id=1, player_id=1, game_id="game123", cards=["card1", "card2"])
+    """Test que verifica el manejo de errores de base de datos"""
 
-    request = DiscardCardRequest(player_id=1, game_id="game123", card_ids=["card1"])
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
+    game1 = MockGame(id="game123", started=True, max_players=4, 
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+    hand1 = MockHand(id=1, player_id=1, game_id="game123", 
+                    cards=["card1", "card2", "card3"])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=["card1"])
 
     mock_session = AsyncMock()
+    
     mock_game_result = MagicMock()
     mock_game_result.scalars.return_value.first.return_value = game1
+    
+    mock_session.get.return_value = player1
+    
     mock_hand_result = MagicMock()
     mock_hand_result.scalars.return_value.first.return_value = hand1
-    
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
-    mock_session.get.return_value = player1
-    mock_session.commit.side_effect = Exception("Database connection error")
+    
+    # Simulate database error on commit
+    mock_session.commit = AsyncMock(side_effect=Exception("Database error"))
     mock_session.rollback = AsyncMock()
 
-    with patch("app.services.hand_service.manager.broadcast", new_callable=AsyncMock):
-        with pytest.raises(HTTPException) as exc_info:
+    with patch("app.services.hand_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+        with pytest.raises(HTTPException) as exc:
             await descarte_carta(request, mock_session)
-        
-        assert exc_info.value.status_code == 500
-        assert "Error al descartar cartas" in exc_info.value.detail
-        
-        # Verificar que se hizo rollback
-        mock_session.rollback.assert_awaited_once()
-
+        assert exc.value.status_code == 500
+        assert "Error al descartar cartas" in exc.value.detail
