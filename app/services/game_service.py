@@ -3,7 +3,14 @@
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from app.schemas.schemas import JoinGameRequest, GameStateResponse, StartGameRequest, StartGameResponse
+from app.schemas.schemas import (
+    JoinGameRequest,
+    GameStateResponse,
+    StartGameRequest,
+    StartGameResponse,
+    EndTurnRequest,
+    EndTurnResponse,
+    GameCreateRequest)
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -65,39 +72,47 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     )
 
 
-async def create_game_logic (max_players: int, private: bool, session: AsyncSession):
-    #Excepciones
-    if max_players < 2:
+
+async def create_game_logic (request: GameCreateRequest, session: AsyncSession):
+    if request.max_players < 2:
         raise HTTPException(status_code=404, detail="Cantidad de jugadores insuficiente")
-    if max_players > 6:
+    if request.max_players > 6:
         raise HTTPException(status_code=404, detail="Cantidad de jugadores excesiva")
-    if id is None:
-        raise HTTPException(status_code=404, detail="La partida no existe")
     
     try:
-        #id de la partida
         game_id = str(uuid.uuid4())
-
-        #Crear partida
-        new_game =  Game( 
+        
+        new_host = Player(name=request.name, game_id=game_id)
+        session.add(new_host)
+        await session.commit()
+        
+        await session.refresh(new_host)
+        
+        new_game = Game( 
             id = game_id,
+            name = request.name,
             started = False,
-            max_players = max_players,
-            private = private,
+            max_players = request.max_players,
+            host_id = new_host.id
         )
 
         session.add(new_game)
         await session.commit()
+        
+        new_hand = Hand(player_id=new_host.id, game_id=game_id, cards=[])
+        session.add(new_hand)
+        await session.commit()
 
-        #id partida creada
-        return {"id": game_id}
-    
+        await session.refresh(new_game)
+
+        return GameStateResponse(id=new_game.id,
+                                 started=new_game.started,
+                                 max_players=new_game.max_players,
+                                 players=[new_host.name])
+
     except Exception as exc:
-        #rollback para no persisitir datos de una creación fallida
         await session.rollback()
-        #creación de partida fallida
         raise HTTPException(status_code=500, detail="No se pudo crear la partida") from exc
-
 
 
 async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
@@ -139,7 +154,7 @@ async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
         raise HTTPException(status_code=500, detail="Error al listar partidas") from e
 
 
-async def start_game_logic(game_id: str, request: StartGameRequest, session: AsyncSession):
+async def start_game_logic(game_id: str, request: StartGameRequest, session: AsyncSession)-> StartGameResponse:
     
     result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == game_id))
     game = result.scalars().first()
@@ -190,3 +205,86 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail="No se pudo iniciar la partida") from e
+    
+
+#   TERMINAR TURNO
+
+async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndTurnResponse:
+    """
+    Lógica para terminar el turno de un jugador
+
+    """
+    # Busca la partida con todos los jugadores
+
+    result = await session.execute(
+        select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id)
+    )
+    game = result.scalars().first()
+
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+    
+    if not game.started:
+        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
+
+    # Verifica que el jugador existe y está en la partida
+
+    player = await session.get(Player, request.player_id)
+    if not player or player.game_id != request.game_id:
+        raise HTTPException(status_code=404, detail="Jugador no está en la partida")
+
+    # Verifica que sea el turno del jugador
+    if not game.turn_order or len(game.turn_order) == 0:
+        raise HTTPException(status_code=400, detail="Orden de turnos no establecido")
+    
+    current_player_name = game.turn_order[game.current_turn_index]
+    if player.name != current_player_name:
+        raise HTTPException(status_code=403, detail="No es tu turno")
+
+    try:
+        # Actualiza el campo jugador_con_turno, o sea al siguiente jugador.
+
+        game.current_turn_index = (game.current_turn_index + 1) % len(game.turn_order)  # esto %(módulo) hace que cuando llegue al final, vuelva al principio.
+        next_player_name = game.turn_order[game.current_turn_index]
+        
+        # Encontrar el ID del siguiente jugador
+        next_player = None
+        for p in game.players:
+            if p.name == next_player_name:
+                next_player = p
+                break
+        
+        await session.commit()
+
+        # Notificación por WebSocket
+        await manager.broadcast(request.game_id, {
+            "event": "turn_ended",
+            "game_id": request.game_id,
+            "previous_player": player.name,
+            "current_player": next_player_name,
+            "current_turn_index": game.current_turn_index,
+            "turn_order": game.turn_order
+        })
+
+        # Crear el estado de la partida
+
+        game_state = GameStateResponse(
+            id=game.id,
+            started=game.started,
+            max_players=game.max_players,
+            players=[p.name for p in game.players]
+        )
+
+        # Retornar respuesta
+        return EndTurnResponse(
+            success=True,
+            game_state=game_state,
+            next_player_id=next_player.id if next_player else 0,
+            next_player_name=next_player_name,
+            current_turn_index=game.current_turn_index,
+            total_players=len(game.players)
+        )
+
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail="Error al terminar el turno") from e

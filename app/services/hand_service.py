@@ -23,15 +23,18 @@ async def obtener_mano(session: AsyncSession,
     return result.scalars().one_or_none()
 
 
-async def obtener_mano_con_validaciones(session: AsyncSession,
-                                        game_id: str,
-                                        player_id: int,
-                                        current_user_id: int,
-                                        is_admin: bool = False) -> list[str]:
+async def obtener_mano_simple(session: AsyncSession,
+                              game_id: str, 
+                              player_id: int) -> list[str]:
+    
+    """Correción sobre: Obtiene las cartas de un jugador SIN validaciones de autenticación"""
+    
+    # Validar que la partida existe
     game = await session.get(Game, game_id)
     if not game:
         raise HTTPException(status_code=404, detail="Partida no encontrada")
 
+    # Validar que el jugador pertenece a la partida  
     result_player = await session.execute(
         select(Player).where(Player.id == player_id,
                              Player.game_id == game_id)
@@ -40,9 +43,7 @@ async def obtener_mano_con_validaciones(session: AsyncSession,
     if not player:
         raise HTTPException(status_code=404, detail="Jugador no encontrado en la partida")
 
-    if player.id != current_user_id and not is_admin:
-        raise HTTPException(status_code=403, detail="No tienes permiso para ver esta mano")
-
+    # Obtener la mano del jugador
     result_hand = await session.execute(
         select(Hand).where(Hand.player_id == player_id,
                            Hand.game_id == game_id)
@@ -50,6 +51,7 @@ async def obtener_mano_con_validaciones(session: AsyncSession,
     hand = result_hand.scalars().first()
     if not hand:
         raise HTTPException(status_code=404, detail="Mano no encontrada")
+
     return hand.cards
 
 
@@ -69,6 +71,16 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
     if not player or player.game_id != request.game_id:
         raise HTTPException(status_code=404, detail="Jugador no está en la partida")
 
+
+#==================================================================================        
+    # VERIFICA QUE SEA EL TURNO DEL JUGADOR
+
+    if game.turn_order and len(game.turn_order) > 0:
+        current_player_name = game.turn_order[game.current_turn_index]
+        if player.name != current_player_name:
+            raise HTTPException(status_code=403, detail="No es tu turno")
+
+#==================================================================================
     result_hand = await session.execute(
         select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id)
     )
@@ -125,7 +137,17 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail="Error al descartar cartas") from e
-    
+
+
+# async def descarte_carta_obligatorio(request, session: AsyncSession) -> DiscardCardResponse:
+    """Descarte obligatorio - usa la misma lógica que descarte normal"""
+    # Convertir el request a DiscardCardRequest si es necesario
+#    normal_request = DiscardCardRequest(
+#        player_id=request.player_id,
+#        game_id=request.game_id,
+#        card_ids=request.card_ids
+#    )
+#    return await descarte_carta(normal_request, session)
 
 async def tomar_carta (request:DrawCardRequest, session: AsyncSession) -> DrawCardResponse:
 

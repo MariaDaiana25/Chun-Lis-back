@@ -5,8 +5,13 @@ class JoinGameRequest(BaseModel):
     game_id: str
     player_name: str
 
+class GameCreateRequest(BaseModel):
+   name: str
+   max_players: int
+
 class GameStateResponse(BaseModel):
     id: str
+    host_id: int | None = None
     started: bool
     max_players: int
     players: list[str]
@@ -44,6 +49,21 @@ class DiscardCardResponse(BaseModel):
     remaining_cards_in_hand: int
     remaining_in_discard_deck: int
     success: bool
+
+class EndTurnRequest(BaseModel):
+    player_id: int
+    game_id: str
+
+class EndTurnResponse(BaseModel):
+    success: bool
+    # Estado de la partida (requerimiento Jira)
+    game_state: GameStateResponse
+    
+    # Jugador que sigue (requerimiento Jira)  
+    next_player_id: int
+    next_player_name: str
+    current_turn_index: int
+    total_players: int
 
 class DrawCardRequest(BaseModel):
     player_id: int

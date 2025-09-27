@@ -10,7 +10,7 @@ class Player(Base):
     avatar = Column(Text, nullable=True)
 
     game_id = Column(String(50), ForeignKey("games.id"), nullable=False)
-
+    
     # Relaciones
     game = relationship("Game", back_populates="players")
     hand = relationship("Hand", back_populates="player", uselist=False)
