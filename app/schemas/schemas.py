@@ -71,3 +71,12 @@ class EndTurnResponse(BaseModel):
     next_player_name: str
     current_turn_index: int
     total_players: int
+
+class TurnInfoResponse(BaseModel):
+    game_id: str
+    current_player_id: int       # jugador que está en turno
+    current_player_name: str
+    turn_order: list[str]        # lista de nombres en el orden de los turnos
+    current_turn_index: int
+    total_players: int
+

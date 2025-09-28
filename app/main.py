@@ -9,7 +9,7 @@ from app.routers import card
 from app.models.game_model import Base
 from app.db.database import engine
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi import Request
+from fastapi import Request, Response
 import traceback
 
 #from app.routers.game import router as create_game_router  # si lo pusiste en otro archivo
@@ -26,14 +26,15 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
-@app.middleware("http")
-async def catch_exceptions_middleware(request: Request, call_next):
-    try:
-        return await call_next(request)
-    except Exception as e:
-        print("ERROR:", e)
-        traceback.print_exc()
-        raise e
+# Endpoint raíz para evitar 404
+@app.get("/")
+async def root():
+    return {"message": "API Chun-Lis-back funcionando"}
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return Response(content="", media_type="image/x-icon")
+
 
 app.add_middleware(
    CORSMiddleware,
