@@ -18,6 +18,7 @@ from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
 import uuid
 from datetime import datetime
+from app.schemas.deck_schema import DeckResponse
 
 #LÓGICA DE NEGOCIO
 
@@ -288,3 +289,15 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail="Error al terminar el turno") from e
+
+async def cantidad_mazo_regular_y_descarte(game_id: str, session: AsyncSession) -> DeckResponse:
+    """
+    Devuelve la cantidad de cartas en el mazo regular y en el descarte para un juego dado.
+    """
+    result = await session.execute(select(Game).where(Game.id == game_id))
+    game = result.scalars().first()
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+    regular_count = len(game.regular_deck) if hasattr(game, 'regular_deck') and game.regular_deck else 0
+    discard_count = len(game.discard_pile) if hasattr(game, 'discard_pile') and game.discard_pile else 0
+    return DeckResponse(regular_deck_count=regular_count, discard_pile_count=discard_count)

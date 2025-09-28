@@ -10,13 +10,15 @@ from app.schemas.schemas import (
     EndTurnResponse,
     EndTurnRequest
     )
+from app.schemas.deck_schema import DeckResponse
 from app.db.database import get_session
 from app.services.game_service import (
     join_game_logic,
     list_games_logic,
     start_game_logic,
     create_game_logic,
-    end_turn_logic
+    end_turn_logic,
+    cantidad_mazo_regular_y_descarte
     )
 from app.utils.websockets_manager import manager
 
@@ -58,3 +60,10 @@ async def list_games(session: AsyncSession = Depends(get_session)):
 @router.post("/end-turn", response_model=EndTurnResponse, status_code=status.HTTP_200_OK)
 async def end_turn(request: EndTurnRequest, session: AsyncSession = Depends(get_session)) -> EndTurnResponse:
     return await end_turn_logic(request, session)
+
+@router.get("/{game_id}/decks", response_model=DeckResponse, status_code=status.HTTP_200_OK)
+async def get_deck_amounts(game_id: str, session: AsyncSession = Depends(get_session)):
+    """
+    Devuelve la cantidad de cartas en el mazo regular y el descarte para el juego dado.
+    """
+    return await cantidad_mazo_regular_y_descarte(game_id, session)
