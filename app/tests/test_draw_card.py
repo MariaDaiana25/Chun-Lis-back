@@ -13,8 +13,8 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
 
-from app.schemas.schemas import DrawCardRequest
-from app.services.hand_service import tomar_carta
+from app.schemas.card_schema import DrawCardRequest
+from app.services.card_service import tomar_carta
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand

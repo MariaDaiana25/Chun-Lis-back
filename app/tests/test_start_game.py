@@ -3,6 +3,7 @@
 
 """
 Tests para la funcionalidad de iniciar partidas en el juego.
+ACTUALIZADO: Tests ajustados para verificar creación de manos al iniciar partida
 """
 
 import sys
@@ -36,7 +37,7 @@ class MockGame:
 
 @pytest.mark.asyncio
 async def test_start_game_success():
-    """Test de inicio exitoso de partida con 3 jugadores"""
+    """Test de inicio exitoso de partida con 3 jugadores (más del mínimo requerido)"""
     
     # Crear jugadores con fechas de nacimiento usando mocks
     player1 = MockPlayer(id=1, name="Ana", birthdate=date(1995, 5, 15))
@@ -52,6 +53,7 @@ async def test_start_game_success():
     
     # Mock de la sesión
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()  # CAMBIO: Agregar mock para session.add (creación de manos)
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
@@ -78,6 +80,9 @@ async def test_start_game_success():
         
         # Verificar que la partida se haya marcado como iniciada
         assert game.started is True
+        
+        # CAMBIO: Verificar que se crearon manos para todos los jugadores (3 jugadores)
+        assert mock_session.add.call_count == 3, "Debería crear 3 manos (una por jugador)"
         
         # Verificar commit
         mock_session.commit.assert_awaited_once()
@@ -139,13 +144,12 @@ async def test_start_game_already_started():
 
 @pytest.mark.asyncio
 async def test_start_game_insufficient_players():
-    """Test cuando no hay suficientes jugadores (menos de 3)"""
+    """Test cuando no hay suficientes jugadores (menos de 2)"""
     
-    # Crear partida con solo 2 jugadores
+    # CAMBIO: Crear partida con solo 1 jugador (ahora insuficiente)
     game = MockGame(id="game1", started=False, max_players=4)
     game.players = [
-        MockPlayer(id=1, name="Ana", birthdate=date(1995, 5, 15)),
-        MockPlayer(id=2, name="Bruno", birthdate=date(1985, 12, 20))
+        MockPlayer(id=1, name="Ana", birthdate=date(1995, 5, 15))
     ]
     
     request = StartGameRequest(host_id=1)
@@ -161,7 +165,7 @@ async def test_start_game_insufficient_players():
         await start_game_logic("game1", request, mock_session)
     
     assert exc_info.value.status_code == 400
-    assert "Cantidad de jugadores insuficiente" in exc_info.value.detail
+    assert "Cantidad de jugadores insuficiente para iniciar" in exc_info.value.detail
 
 
 @pytest.mark.asyncio
@@ -216,6 +220,7 @@ async def test_start_game_turn_order_calculation():
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
+    mock_session.add = MagicMock()  # Fix: Agregar mock para session.add
     mock_session.commit = AsyncMock()
     
     with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock):
@@ -233,18 +238,19 @@ async def test_start_game_turn_order_calculation():
 
 @pytest.mark.asyncio
 async def test_start_game_with_minimum_players():
-    """Test de inicio con exactamente 3 jugadores (mínimo requerido)"""
+    """Test de inicio con exactamente 2 jugadores (mínimo requerido)"""
     
     game = MockGame(id="game1", started=False, max_players=6)
+    # CAMBIO: Ahora solo 2 jugadores para probar el mínimo
     game.players = [
         MockPlayer(id=1, name="Ana", birthdate=date(1995, 5, 15)),
-        MockPlayer(id=2, name="Bruno", birthdate=date(1985, 12, 20)),
-        MockPlayer(id=3, name="Carlos", birthdate=date(2000, 3, 10))
+        MockPlayer(id=2, name="Bruno", birthdate=date(1985, 12, 20))
     ]
     
     request = StartGameRequest(host_id=1)
     
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()  # Para las manos
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
@@ -254,8 +260,11 @@ async def test_start_game_with_minimum_players():
         response = await start_game_logic("game1", request, mock_session)
         
         assert response.started is True
-        assert len(response.players) == 3
-        assert len(response.turn_order) == 3
+        assert len(response.players) == 2  # CAMBIO: 2 jugadores
+        assert len(response.turn_order) == 2  # CAMBIO: 2 en orden de turnos
+        
+        # Verificar que se crearon 2 manos
+        assert mock_session.add.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -276,6 +285,7 @@ async def test_start_game_database_error():
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
+    mock_session.add = MagicMock()  # Fix: Agregar mock para session.add
     mock_session.commit.side_effect = Exception("Database error")
     mock_session.rollback = AsyncMock()
     
@@ -310,6 +320,7 @@ async def test_start_game_with_maximum_players():
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
+    mock_session.add = MagicMock()  # Fix: Agregar mock para session.add
     mock_session.commit = AsyncMock()
     
     with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock):

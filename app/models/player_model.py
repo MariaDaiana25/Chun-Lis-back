@@ -9,7 +9,8 @@ class Player(Base):
     birthdate = Column(Date, nullable=False)
     avatar = Column(Text, nullable=True)
 
-    game_id = Column(String(50), ForeignKey("games.id"), nullable=False)
+
+    game_id = Column(String(50), ForeignKey("games.id"), nullable=True)
     
     # Relaciones
     game = relationship("Game", back_populates="players")

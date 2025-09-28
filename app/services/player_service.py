@@ -8,7 +8,7 @@ async def register_player(player: PlayerCreate, session: AsyncSession) -> Player
     # Check if name already exists
     result = await session.execute(select(Player).where(Player.name == player.name))
     if result.scalars().first():
-        raise HTTPException(status_code=400, detail="Name already registered")
+        raise HTTPException(status_code=400, detail="Nombre ya registrado")
 
     new_player = Player(
         name=player.name,
@@ -18,6 +18,13 @@ async def register_player(player: PlayerCreate, session: AsyncSession) -> Player
     session.add(new_player)
     await session.commit()
     await session.refresh(new_player)
+    
+    # Debug: verificar que el ID se asignó correctamente
+    print(f"DEBUG: Player creado con ID: {new_player.id}")
+    
+    if new_player.id is None:
+        raise HTTPException(status_code=500, detail="Error: no se pudo asignar ID al jugador")
+    
     return PlayerResponse(
         id=new_player.id,
         name=new_player.name,
