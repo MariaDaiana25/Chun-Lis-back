@@ -8,6 +8,7 @@ from app.routers import player
 from app.routers import card
 from app.models.game_model import Base
 from app.db.database import engine
+from fastapi.middleware.cors import CORSMiddleware
 
 #from app.routers.game import router as create_game_router  # si lo pusiste en otro archivo
 
@@ -22,6 +23,18 @@ async def lifespan(_app: FastAPI):
     yield
 
 app = FastAPI(lifespan=lifespan)
+
+app.add_middleware(
+   CORSMiddleware,
+   allow_origins=[
+       "http://127.0.0.1:8000",
+       "http://localhost:5173",
+       "*"
+   ],          # Orígenes permitidos
+   allow_credentials=True,
+   allow_methods=["*"],            # Permitir todos los métodos (GET, POST, OPTIONS, etc.)
+   allow_headers=["*"],            # Permitir todos los headers
+)
 
 # Registrar los endpoints
 # Agrupa todas las rutas de 'game' bajo /game y en Swagger UI

@@ -3,11 +3,18 @@ from datetime import date
 
 class JoinGameRequest(BaseModel):
     game_id: str
-    player_name: str
+    # CAMBIO: Se cambió de player_name a player_id para reutilizar jugadores registrados
+    # Antes: player_name: str  # Creaba nuevos jugadores cada vez
+    # Ahora: player_id: int    # Usa jugadores ya registrados
+    player_id: int
 
 class GameCreateRequest(BaseModel):
-   name: str
-   max_players: int
+    player_id: int  # El jugador que crea la partida (se convierte en host)
+    max_players: int
+    private: bool = False  # Siempre pública
+
+class GameCreateResponse(BaseModel):
+    id: str
 
 class GameStateResponse(BaseModel):
     id: str
@@ -56,10 +63,10 @@ class EndTurnRequest(BaseModel):
 
 class EndTurnResponse(BaseModel):
     success: bool
-    # Estado de la partida (requerimiento Jira)
+    # Estado de la partida
     game_state: GameStateResponse
     
-    # Jugador que sigue (requerimiento Jira)  
+    # Jugador que sigue
     next_player_id: int
     next_player_name: str
     current_turn_index: int

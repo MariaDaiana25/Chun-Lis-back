@@ -6,13 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.database import get_session
 from app.services.hand_service import (
     obtener_mano_simple,
-    descarte_carta
+    descarte_carta,
     #descarte_carta_obligatorio,
 )
 from app.schemas.schemas import (
     DiscardCardRequest,
-    DiscardCardResponse
-    #DiscardCardObligatedRQ,
+    DiscardCardResponse,
+    #DiscardCardObligatedRQ
 )
 from app.schemas.hand_schema import HandResponse
 from app.utils.websockets_manager import manager
