@@ -107,7 +107,10 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
             game.discard_pile.append(card_id)
             discarded_cards.append(card_id)
 
+        hand.cards = list(hand.cards)  # <-- Esta línea fuerza la actualización
         await session.commit()
+
+        await session.refresh(hand)
 
         remaining_cards = len(hand.cards)
         remaining_discard = len(game.discard_pile)

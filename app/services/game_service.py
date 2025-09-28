@@ -20,6 +20,8 @@ from sqlalchemy.orm import selectinload
 import uuid
 from datetime import datetime
 from app.schemas.deck_schema import DeckResponse
+from app.utils.deck_utils import generar_mazo_inicial
+
 
 #LÓGICA DE NEGOCIO
 
@@ -120,7 +122,8 @@ async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -
             started=False,
             max_players=request.max_players,
             private=request.private,
-            host_id=request.player_id
+            host_id=request.player_id,
+            deck=generar_mazo_inicial(),  # Acá va la lista de cartas
         )
 
         session.add(new_game)
@@ -212,10 +215,26 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         game.started = True
         game.turn_order = turn_order  # Guardar el orden de turnos
         
-        # Crear manos para todos los jugadores
+        # Repartir cartas a todos los jugadores al iniciar la partida
+        CARTAS_INICIALES = 6 # Creo que eran 6 cartas, cualquier cosa modificar.
         for player in game.players:
-            new_hand = Hand(player_id=player.id, game_id=game_id, cards=[])
-            session.add(new_hand)
+            # Buscar la mano existente (creada vacía al unirse)
+            result_hand = await session.execute(
+                select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id)
+            )
+            hand = result_hand.scalars().first()
+            if hand:
+                # Repartir cartas del mazo solo si la mano está vacía
+                if not hand.cards:
+                    cartas_a_repartir = game.deck[:CARTAS_INICIALES]
+                    game.deck = game.deck[CARTAS_INICIALES:]
+                    hand.cards = cartas_a_repartir
+            else:
+                # Si no existe la mano, crearla con las cartas
+                cartas_a_repartir = game.deck[:CARTAS_INICIALES]
+                game.deck = game.deck[CARTAS_INICIALES:]
+                new_hand = Hand(player_id=player.id, game_id=game_id, cards=cartas_a_repartir)
+                session.add(new_hand)
         
         await session.commit()
         
@@ -329,6 +348,6 @@ async def cantidad_mazo_regular_y_descarte(game_id: str, session: AsyncSession) 
     game = result.scalars().first()
     if not game:
         raise HTTPException(status_code=404, detail="Partida no encontrada")
-    regular_count = len(game.regular_deck) if hasattr(game, 'regular_deck') and game.regular_deck else 0
+    regular_count = len(game.deck) if hasattr(game, 'deck') and game.deck else 0
     discard_count = len(game.discard_pile) if hasattr(game, 'discard_pile') and game.discard_pile else 0
     return DeckResponse(regular_deck_count=regular_count, discard_pile_count=discard_count)
