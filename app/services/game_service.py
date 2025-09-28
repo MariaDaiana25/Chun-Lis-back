@@ -88,7 +88,6 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     )
 
 
-
 async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -> GameCreateResponse:
     """
     Crear partida según Jira:
@@ -125,7 +124,7 @@ async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -
 
         session.add(new_game)
         await session.commit()
-        
+
         # Unir al creador a la partida (actualizar su game_id)
         host_player.game_id = game_id
         await session.commit()

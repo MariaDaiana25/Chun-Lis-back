@@ -7,7 +7,7 @@ from app.models.game_model import Game
 from app.models.player_model import Player
 
 from fastapi import HTTPException
-from app.schemas.schemas import DiscardCardRequest, DiscardCardResponse
+from app.schemas.schemas import (DiscardCardRequest, DiscardCardResponse)
 from app.utils.websockets_manager import manager
 
 

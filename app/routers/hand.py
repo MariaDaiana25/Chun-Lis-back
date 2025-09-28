@@ -36,9 +36,3 @@ async def discard_card(request: DiscardCardRequest, session: AsyncSession = Depe
 # @router.post("/discard-card-obligated", response_model=DiscardCardResponse)
 #async def discard_card_obligated(request: DiscardCardObligatedRQ, session: AsyncSession = Depends(get_session)):
 #    return await descarte_carta_obligatorio(request, session)
-
-# Ruta antigua (opcional si querés mantenerla, o eliminarla si ya no se usa)
-@router.get("/hand/{game_id}/{player_id}")
-async def get_player_hand(game_id: str, player_id: int, current_user_id: int, session: AsyncSession = Depends(get_session)):
-    return await obtener_mano_con_validaciones(session, game_id, player_id, current_user_id)
-

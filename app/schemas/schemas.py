@@ -11,7 +11,7 @@ class JoinGameRequest(BaseModel):
 class GameCreateRequest(BaseModel):
     player_id: int  # El jugador que crea la partida (se convierte en host)
     max_players: int
-    private: bool = False  # Siempre pública según tu pregunta
+    private: bool = False  # Siempre pública
 
 class GameCreateResponse(BaseModel):
     id: str
@@ -63,10 +63,10 @@ class EndTurnRequest(BaseModel):
 
 class EndTurnResponse(BaseModel):
     success: bool
-    # Estado de la partida (requerimiento Jira)
+    # Estado de la partida
     game_state: GameStateResponse
     
-    # Jugador que sigue (requerimiento Jira)  
+    # Jugador que sigue
     next_player_id: int
     next_player_name: str
     current_turn_index: int
