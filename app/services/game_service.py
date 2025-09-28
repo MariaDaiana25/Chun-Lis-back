@@ -11,7 +11,8 @@ from app.schemas.schemas import (
     EndTurnRequest,
     EndTurnResponse,
     GameCreateRequest,
-    GameCreateResponse)
+    GameCreateResponse,
+    TurnInfoResponse)
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -351,3 +352,32 @@ async def cantidad_mazo_regular_y_descarte(game_id: str, session: AsyncSession) 
     regular_count = len(game.deck) if hasattr(game, 'deck') and game.deck else 0
     discard_count = len(game.discard_pile) if hasattr(game, 'discard_pile') and game.discard_pile else 0
     return DeckResponse(regular_deck_count=regular_count, discard_pile_count=discard_count)
+
+async def get_turn_info_logic(game_id: str, session: AsyncSession) -> TurnInfoResponse:
+    """
+    Devuelve información sobre el turno actual en una partida.
+    """
+    result = await session.execute(select(Game)
+                                   .options(selectinload(Game.players))
+                                   .where(Game.id == game_id))
+    game = result.scalars().first()
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+    if not game.started:
+        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
+    if not game.turn_order or len(game.turn_order) == 0:
+        raise HTTPException(status_code=400, detail="Orden de turnos no establecido")
+    
+    current_player_name = game.turn_order[game.current_turn_index]
+    current_player = next((p for p in game.players if p.name == current_player_name), None)
+    if not current_player:
+        raise HTTPException(status_code=500, detail="Error interno: jugador en turno no encontrado")
+
+    return TurnInfoResponse(
+        game_id=game.id,
+        current_player_id=current_player.id,
+        current_player_name=current_player.name,
+        turn_order=game.turn_order,
+        current_turn_index=game.current_turn_index,
+        total_players=len(game.players)
+    )

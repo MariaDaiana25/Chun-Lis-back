@@ -10,7 +10,8 @@ from app.schemas.schemas import (
     EndTurnResponse,
     EndTurnRequest,
     GameCreateRequest,
-    GameCreateResponse
+    GameCreateResponse,
+    TurnInfoResponse
     )
 from app.schemas.deck_schema import DeckResponse
 from app.db.database import get_session
@@ -20,7 +21,8 @@ from app.services.game_service import (
     start_game_logic,
     create_game_logic,
     end_turn_logic,
-    cantidad_mazo_regular_y_descarte
+    cantidad_mazo_regular_y_descarte,
+    get_turn_info_logic
     )
 from app.utils.websockets_manager import manager
 
@@ -65,7 +67,12 @@ async def get_deck_amounts(game_id: str, session: AsyncSession = Depends(get_ses
     """
     return await cantidad_mazo_regular_y_descarte(game_id, session)
 
-# 7. Websocket (último)
+# 7. Obtener información del turno
+@router.get("{/game_id}/turns", response_model=TurnInfoResponse, status_code=status.HTTP_200_OK)
+async def get_turn_info(game_id:str, session: AsyncSession = Depends(get_session)):
+    return await get_turn_info_logic(game_id, session)
+
+# 8. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str):
     await manager.connect(game_id, websocket)
