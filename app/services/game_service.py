@@ -236,6 +236,24 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                 new_hand = Hand(player_id=player.id, game_id=game_id, cards=cartas_a_repartir)
                 session.add(new_hand)
         
+        # --- LÓGICA DE REPARTO DE SECRETOS ---
+        CARTA_ASESINO = "asesino"
+        cartas_secretos_normales = ["secreto1", "secreto2", "secreto3", "secreto4", "secreto5", "secreto6", "secreto7", "secreto8", "secreto9", "secreto10"]
+        import random
+        jugadores = game.players
+        jugador_asesino = random.choice(jugadores)
+        secretos_por_jugador = {}
+        for jugador in jugadores:
+            secretos = []
+            if jugador.id == jugador_asesino.id:
+                secretos.append(CARTA_ASESINO)
+                secretos.extend(random.sample(cartas_secretos_normales, 2))
+            else:
+                secretos.extend(random.sample(cartas_secretos_normales, 3))
+            secretos_por_jugador[jugador.id] = secretos
+        game.secretos_por_jugador = secretos_por_jugador
+        # --- FIN LÓGICA DE REPARTO DE SECRETOS ---
+        
         await session.commit()
         
         await manager.broadcast(game_id, {

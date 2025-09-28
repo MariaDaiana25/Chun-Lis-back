@@ -25,6 +25,7 @@ from app.services.game_service import (
 from app.utils.websockets_manager import manager
 
 from app.models.game_model import Game
+from sqlalchemy.future import select
 import uuid
 
 #SOLO DEFINE RUTAS
@@ -74,4 +75,13 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str):
             await websocket.receive_text() #mantiene la conexión abierta
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
+
+# 8. Consultar secretos repartidos
+@router.get("/partidas/{game_id}/secretos", status_code=status.HTTP_200_OK)
+async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session)):
+    result = await session.execute(select(Game).where(Game.id == game_id))
+    game = result.scalars().first()
+    if not game:
+        return {"error": "Partida no encontrada"}
+    return {"secretos_por_jugador": game.secretos_por_jugador}
 
