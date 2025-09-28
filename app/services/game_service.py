@@ -22,6 +22,7 @@ import uuid
 from datetime import datetime
 from app.schemas.deck_schema import DeckResponse
 from app.utils.deck_utils import generar_mazo_inicial
+from app.utils.deck_utils import repartir_secretos, cartas_secretos
 
 
 #LÓGICA DE NEGOCIO
@@ -215,7 +216,6 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
     try:
         game.started = True
         game.turn_order = turn_order  # Guardar el orden de turnos
-        
         # Repartir cartas a todos los jugadores al iniciar la partida
         CARTAS_INICIALES = 6 # Creo que eran 6 cartas, cualquier cosa modificar.
         for player in game.players:
@@ -236,6 +236,13 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                 game.deck = game.deck[CARTAS_INICIALES:]
                 new_hand = Hand(player_id=player.id, game_id=game_id, cards=cartas_a_repartir)
                 session.add(new_hand)
+        
+        # --- LÓGICA DE REPARTO DE SECRETOS ---
+
+        secretos_por_jugador = repartir_secretos(game.players, "asesino", cartas_secretos)
+        game.secretos_por_jugador = secretos_por_jugador
+
+        # --- FIN LÓGICA DE REPARTO DE SECRETOS ---
         
         await session.commit()
         
