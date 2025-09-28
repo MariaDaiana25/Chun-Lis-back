@@ -2,6 +2,10 @@
 
 """
 Tests para la funcionalidad de tomar cartas del mazo en el juego.
+
+Este test valida la funcionalidad de tomar cartas específicas del mazo (no necesariamente la superior).
+No corresponde al endpoint principal de levantar la carta superior del mazo (se encuentra en test_draw_from_deck.py).
+Se mantiene para cubrir reglas avanzadas o futuras variantes del juego donde se permita elegir cartas concretas.
 """
 
 import sys

@@ -1,3 +1,9 @@
+"""
+Este test valida el endpoint principal para levantar la carta superior del mazo (feature SCRUM-50).
+Corresponde al flujo clásico solicitado en Jira: el jugador toma la carta de arriba y se actualiza su mano.
+Si buscas el test para tomar cartas específicas, se encuentra en test_draw_card.py.
+"""
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from httpx import AsyncClient

@@ -13,7 +13,8 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
 
-from app.schemas.schemas import DrawCardRequest, DiscardCardRequest
+from app.schemas.card_schema import DrawCardRequest
+from app.schemas.schemas import DiscardCardRequest
 from app.schemas.deck_schema import DeckResponse
 from app.services.game_service import cantidad_mazo_regular_y_descarte
 from app.models.game_model import Game
