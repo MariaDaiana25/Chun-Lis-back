@@ -64,14 +64,3 @@ class EndTurnResponse(BaseModel):
     next_player_name: str
     current_turn_index: int
     total_players: int
-
-class DrawCardRequest(BaseModel):
-    player_id: int
-    game_id: str
-    card_ids: list[str] 
-
-class DrawCardResponse(BaseModel):
-    player_id: int
-    player_hand: list[str]
-    draw_cards: list[str]
-    remaining_deck: int

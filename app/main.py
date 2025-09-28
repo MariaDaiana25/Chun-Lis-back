@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from app.routers import game
 from app.routers import hand
 from app.routers import player
+from app.routers import card
 from app.models.game_model import Base
 from app.db.database import engine
 
@@ -32,4 +33,6 @@ app.include_router(game.router, prefix="/game", tags=["Game"])
 #app.include_router(create_game_router, prefix="/game", tags=["game"])
 
 app.include_router(hand.router, prefix="/game", tags=["Hands"])
+
+app.include_router(card.router, prefix="/game", tags=["Cards"])
 
