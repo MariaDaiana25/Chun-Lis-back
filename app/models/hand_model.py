@@ -1,5 +1,6 @@
 from sqlalchemy import Column, Integer, String, ForeignKey, JSON
 from sqlalchemy.orm import relationship
+from sqlalchemy.ext.mutable import MutableList
 from app.db.database import Base
 
 from app.models.player_model import Player
@@ -11,7 +12,7 @@ class Hand(Base):
     id = Column(Integer, primary_key=True, index=True)
     player_id = Column(Integer, ForeignKey("players.id"), nullable=False)
     game_id = Column(String(50), ForeignKey("games.id"), nullable=False)
-    cards = Column(JSON, default=[])
+    cards = Column(MutableList.as_mutable(JSON), default=[])
 
     #Esto dice: Cada mano (Hand) pertenece a una persona (Player).
     # también dice: "Esa persona tiene una mano (hand)."

@@ -9,6 +9,8 @@ from app.routers import card
 from app.models.game_model import Base
 from app.db.database import engine
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Request
+import traceback
 
 #from app.routers.game import router as create_game_router  # si lo pusiste en otro archivo
 
@@ -23,6 +25,15 @@ async def lifespan(_app: FastAPI):
     yield
 
 app = FastAPI(lifespan=lifespan)
+
+@app.middleware("http")
+async def catch_exceptions_middleware(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception as e:
+        print("ERROR:", e)
+        traceback.print_exc()
+        raise e
 
 app.add_middleware(
    CORSMiddleware,
