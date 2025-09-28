@@ -1,4 +1,6 @@
 [
+  "integration_test_start_game.py::test_start_game_integration_failure_in_secrets",
+  "integration_test_start_game.py::test_start_game_integration_with_secrets_and_cards",
   "test_deck_amounts.py::test_cantidad_mazo_regular_y_descarte_game_not_found",
   "test_deck_amounts.py::test_cantidad_mazo_regular_y_descarte_success",
   "test_deck_amounts.py::test_jugadores_toman_y_descartan_cartas",
@@ -10,5 +12,15 @@
   "test_draw_card.py::test_draw_card_not_enought_cards",
   "test_draw_card.py::test_draw_card_player_not_in_game",
   "test_draw_card.py::test_draw_card_success",
-  "test_draw_card.py::test_draw_card_take_at_least_one_card"
+  "test_draw_card.py::test_draw_card_take_at_least_one_card",
+  "test_repartir_cartas_iniciales.py::test_repartir_cartas_iniciales_deck_update",
+  "test_repartir_cartas_iniciales.py::test_repartir_cartas_iniciales_file_error",
+  "test_repartir_cartas_iniciales.py::test_repartir_cartas_iniciales_game_not_found",
+  "test_repartir_cartas_iniciales.py::test_repartir_cartas_iniciales_game_not_started",
+  "test_repartir_cartas_iniciales.py::test_repartir_cartas_iniciales_hand_not_found",
+  "test_repartir_cartas_iniciales.py::test_repartir_cartas_iniciales_insufficient_nsf_cards",
+  "test_repartir_cartas_iniciales.py::test_repartir_cartas_iniciales_player_not_found",
+  "test_repartir_cartas_iniciales.py::test_repartir_cartas_iniciales_success",
+  "test_repartir_secretos.py::test_repartir_secretos_3_jugadores_success",
+  "test_repartir_secretos.py::test_repartir_secretos_5_jugadores_success"
 ]

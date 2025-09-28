@@ -1,9 +1,15 @@
 # pylint: disable=missing-function-docstring
 
+import json
+import os
+import random
+
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+
 from app.schemas.schemas import (
+    DistributeCardsRequest,
     JoinGameRequest,
     GameStateResponse,
     StartGameRequest,
@@ -11,12 +17,18 @@ from app.schemas.schemas import (
     EndTurnRequest,
     EndTurnResponse,
     GameCreateRequest,
-    GameCreateResponse)
+    GameCreateResponse,
+    SecretsDistributeRequest,
+    SecretsDistributeResponse,
+    DistributeCardsResponse)
+
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
+
 from app.utils.websockets_manager import manager
 from sqlalchemy.orm import selectinload
+
 import uuid
 from datetime import datetime
 from app.schemas.deck_schema import DeckResponse
@@ -219,11 +231,30 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         
         await session.commit()
         
+        # Automaticamente repartir secretos y cartas iniciales
+        player_ids = [player.id for player in game.players]
+        
+        # Repartir secretos
+        secrets_request = SecretsDistributeRequest(
+            game_id=game_id,
+            player_ids=player_ids
+        )
+        await repartir_secretos(secrets_request, session)
+        
+        # Repartir cartas iniciales
+        cards_request = DistributeCardsRequest(
+            game_id=game_id,
+            player_ids=player_ids
+        )
+        await repartir_cartas_iniciales(cards_request, session)
+        
         await manager.broadcast(game_id, {
             "event": "game_started",
             "game_id": game_id,
             "turn_order": turn_order,
-            "players": [p.name for p in game.players]
+            "players": [p.name for p in game.players],
+            "secrets_distributed": True,
+            "cards_distributed": True
         })
         
         return StartGameResponse(
@@ -332,3 +363,181 @@ async def cantidad_mazo_regular_y_descarte(game_id: str, session: AsyncSession) 
     regular_count = len(game.regular_deck) if hasattr(game, 'regular_deck') and game.regular_deck else 0
     discard_count = len(game.discard_pile) if hasattr(game, 'discard_pile') and game.discard_pile else 0
     return DeckResponse(regular_deck_count=regular_count, discard_pile_count=discard_count)
+
+    
+async def repartir_secretos(request: SecretsDistributeRequest, session: AsyncSession)-> SecretsDistributeResponse:
+    result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
+    game = result.scalars().first()
+
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+    if not game.started:
+        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
+    
+    try:
+        secrets_file_path = os.path.join(os.path.dirname(__file__), "..", "models", "cards_and_secrets", "secrets.json")
+        with open(secrets_file_path, 'r', encoding='utf-8') as f:
+            secrets_data = json.load(f)
+        
+        varios_secrets = [secret for secret in secrets_data["secrets"] 
+                         if secret["name"] == "Varios"]
+        
+        murderer_secret = next((secret for secret in secrets_data["secrets"] 
+                               if secret["name"] == "Your'e the Murderer!"), None)
+        accomplice_secret = next((secret for secret in secrets_data["secrets"] 
+                                if secret["name"] == "Your'e the Accomplice!"), None)
+        
+        player_ids_list = list(request.player_ids)
+        #Designar el asesino
+        murderer_id = random.choice(player_ids_list)
+        
+        accomplice_id = None
+        if len(player_ids_list) >= 5:
+            remaining_players = [pid for pid in player_ids_list if pid != murderer_id]
+            accomplice_id = random.choice(remaining_players)
+        
+        normal_players_count = len(player_ids_list)
+        if murderer_id:
+            normal_players_count -= 1
+        if accomplice_id:
+            normal_players_count -= 1
+
+        secrets_needed = normal_players_count * 3 + 2  # +2 para asesino y cómplice
+        available_secrets = varios_secrets.copy()
+        while len(available_secrets) < secrets_needed:
+            available_secrets.extend(varios_secrets)
+        
+        # Mezclar los secretos disponibles
+        random.shuffle(available_secrets)
+        
+        secret_index = 0
+        
+        #Repartir secretos
+        for player_id in player_ids_list:
+            player = await session.get(Player, player_id)
+            if player:
+                if player_id == murderer_id:
+                    # Asesino: secreto especial + 2 "Varios"
+                    player_secrets = [murderer_secret] if murderer_secret else []
+                    for _ in range(2):
+                        if secret_index < len(available_secrets):
+                            player_secrets.append(available_secrets[secret_index])
+                            secret_index += 1
+                    player.secrets = player_secrets
+                elif player_id == accomplice_id:
+                    # Cómplice: secreto especial + 2 "Varios"
+                    player_secrets = [accomplice_secret] if accomplice_secret else []
+                    for _ in range(2):
+                        if secret_index < len(available_secrets):
+                            player_secrets.append(available_secrets[secret_index])
+                            secret_index += 1
+                    player.secrets = player_secrets
+                else:
+                    # Jugadores normales: 3 "Varios"
+                    player_secrets = []
+                    for _ in range(3):
+                        if secret_index < len(available_secrets):
+                            player_secrets.append(available_secrets[secret_index])
+                            secret_index += 1
+                    player.secrets = player_secrets
+        
+        await session.commit()
+
+        await manager.broadcast(request.game_id, {
+            "event": "secrets_distributed",
+            "murderer_id": murderer_id,
+            "accomplice_id": accomplice_id,
+            "secrets": {p.id: p.secrets for p in game.players}
+        })
+        
+        return SecretsDistributeResponse(
+            game_id=request.game_id,
+            murderer_id=murderer_id,
+            accomplice_id=accomplice_id,
+            players_secrets={p.id: p.secrets for p in game.players}
+        )
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail="Error al repartir secretos") from e
+    
+
+
+async def repartir_cartas_iniciales(request: DistributeCardsRequest, session: AsyncSession)-> DistributeCardsResponse:
+    #Esta funcion cumple con repartir a cada jugador 6 cartas:
+    #Primero debe repartir una carta Not so Fast! a c/jugador
+    #Luego mezclar el resto de cartas y repartir las 5 restantes a c/jugador
+
+
+    #Verificar que la partida exista y este iniciada(started)
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+
+    if not game or not game.started:
+        raise HTTPException(status_code=404, detail="Partida no encontrada o no iniciada")
+    
+    # Cargar archivo JSON fuera del try/catch principal para manejar errores específicos
+    try:
+        cards_file_path = os.path.join(os.path.dirname(__file__), "..", "models", "cards_and_secrets", "cards.json")
+        with open(cards_file_path, 'r', encoding='utf-8') as f:
+            cards_data = json.load(f)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Error al cargar archivo de cartas") from e
+    
+    # Validaciones específicas fuera del try/catch general
+    all_NSF_cards = [card for card in cards_data["cards"] if card["name"] == "Not so Fast!"]
+    
+    if len(all_NSF_cards) < len(request.player_ids):
+        raise HTTPException(status_code=400, detail="No hay suficientes cartas 'Not so Fast!' para todos los jugadores")
+
+    try:
+        #Repartir 1 carta Not so Fast! a cada jugador
+        NSF_cards_used = []  # Para trackear las cartas NSF utilizadas
+        
+        for idx, player_id in enumerate(request.player_ids):
+            player = await session.get(Player, player_id)
+            if not player:
+                raise HTTPException(status_code=404, detail="Jugador no encontrado")
+            
+            # Asignar una carta NSF única a cada jugador
+            nsf_card = all_NSF_cards[idx]
+            NSF_cards_used.append(nsf_card)
+            player.hand.append(nsf_card)
+        
+        #Mezclar el resto de cartas menos las que ya se repartieron anteriormente(segun su id)
+        used_nsf_ids = [card["id"] for card in NSF_cards_used]
+        remaining_cards = [card for card in cards_data["cards"] if card["id"] not in used_nsf_ids]
+        random.shuffle(remaining_cards)
+
+        game.deck = remaining_cards
+        
+        #Repartir las 5 cartas restantes a cada jugador
+        for player_id in request.player_ids:
+            player = await session.get(Player, player_id)
+            if not player:
+                continue  # Skip if player not found (already validated above)
+                
+            hand = await session.execute(select(Hand).where(Hand.player_id == player_id, Hand.game_id == request.game_id))
+            player_hand = hand.scalars().first()
+            if not player_hand:
+                raise HTTPException(status_code=404, detail="Mano del jugador no encontrada")
+            
+            # Repartir 5 cartas a ESTE jugador específico
+            for _ in range(5):
+                if game.deck:
+                    card = game.deck.pop(0)  # Repartir la primera carta del mazo
+                    player.hand.append(card)  # Mantener consistencia con NSF cards
+
+        await session.commit()
+        return DistributeCardsResponse(
+            game_id=request.game_id,
+            player_ids=request.player_ids,
+            cards=[player.cards for player in game.players]
+        )
+    except HTTPException:
+        # Re-lanzar HTTPExceptions específicas sin modificar
+        await session.rollback()
+        raise
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail="Error al repartir cartas") from e

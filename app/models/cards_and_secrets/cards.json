@@ -1,0 +1,370 @@
+{
+  "cards": [
+    {
+      "id": 1,
+      "name": "Harley Quin Wildcard",
+      "type": "Detective",
+      "description": "Detective card with special abilities"
+    },
+    {
+      "id": 2,
+      "name": "Harley Quin Wildcard",
+      "type": "Detective",
+      "description": "Detective card with special abilities"
+    },
+    {
+      "id": 3,
+      "name": "Harley Quin Wildcard",
+      "type": "Detective",
+      "description": "Detective card with special abilities"
+    },
+    {
+      "id": 4,
+      "name": "Harley Quin Wildcard",
+      "type": "Detective",
+      "description": "Detective card with special abilities"
+    },
+    {
+      "id": 5,
+      "name": "Adriane Oliver",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 6,
+      "name": "Adriane Oliver",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 7,
+      "name": "Adriane Oliver",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 8,
+      "name": "Miss Marple",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 9,
+      "name": "Miss Marple",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 10,
+      "name": "Miss Marple",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 11,
+      "name": "Parker Pyne",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 12,
+      "name": "Parker Pyne",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 13,
+      "name": "Parker Pyne",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 14,
+      "name": "Tommy Beresford",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 15,
+      "name": "Tommy Beresford",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 16,
+      "name": "Lady Eileen \"Bundle\" Brent",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 17,
+      "name": "Lady Eileen \"Bundle\" Brent",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 18,
+      "name": "Lady Eileen \"Bundle\" Brent",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 19,
+      "name": "Tuppence Beresford",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 20,
+      "name": "Tuppence Beresford",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 21,
+      "name": "Hercule Poirot",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 22,
+      "name": "Hercule Poirot",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 23,
+      "name": "Hercule Poirot",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 24,
+      "name": "Mr Satterthwaite",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 25,
+      "name": "Mr Satterthwaite",
+      "type": "Detective",
+      "description": "Detective character card"
+    },
+    {
+      "id": 26,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 27,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 28,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 29,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 30,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 31,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 32,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 33,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 34,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 35,
+      "name": "Not so fast",
+      "type": "Instant",
+      "description": "Instant action card"
+    },
+    {
+      "id": 36,
+      "name": "Blackmailed",
+      "type": "Devious",
+      "description": "Devious action card"
+    },
+    {
+      "id": 37,
+      "name": "Social Faux Pas",
+      "type": "Devious",
+      "description": "Devious action card"
+    },
+    {
+      "id": 38,
+      "name": "Social Faux Pas",
+      "type": "Devious",
+      "description": "Devious action card"
+    },
+    {
+      "id": 39,
+      "name": "Social Faux Pas",
+      "type": "Devious",
+      "description": "Devious action card"
+    },
+    {
+      "id": 40,
+      "name": "Delay the murderer's escape!",
+      "type": "Event",
+      "description": "Event card that affects game flow"
+    },
+    {
+      "id": 41,
+      "name": "Delay the murderer's escape!",
+      "type": "Event",
+      "description": "Event card that affects game flow"
+    },
+    {
+      "id": 42,
+      "name": "Delay the murderer's escape!",
+      "type": "Event",
+      "description": "Event card that affects game flow"
+    },
+    {
+      "id": 43,
+      "name": "Point your suspicions",
+      "type": "Event",
+      "description": "Event card for accusation mechanics"
+    },
+    {
+      "id": 44,
+      "name": "Point your suspicions",
+      "type": "Event",
+      "description": "Event card for accusation mechanics"
+    },
+    {
+      "id": 45,
+      "name": "Point your suspicions",
+      "type": "Event",
+      "description": "Event card for accusation mechanics"
+    },
+    {
+      "id": 46,
+      "name": "Dead card folly",
+      "type": "Event",
+      "description": "Event card with special effects"
+    },
+    {
+      "id": 47,
+      "name": "Dead card folly",
+      "type": "Event",
+      "description": "Event card with special effects"
+    },
+    {
+      "id": 48,
+      "name": "Dead card folly",
+      "type": "Event",
+      "description": "Event card with special effects"
+    },
+    {
+      "id": 49,
+      "name": "Another Victim",
+      "type": "Event",
+      "description": "Event card that adds complications"
+    },
+    {
+      "id": 50,
+      "name": "Another Victim",
+      "type": "Event",
+      "description": "Event card that adds complications"
+    },
+    {
+      "id": 51,
+      "name": "Look into the ashes",
+      "type": "Event",
+      "description": "Event card for investigation"
+    },
+    {
+      "id": 52,
+      "name": "Look into the ashes",
+      "type": "Event",
+      "description": "Event card for investigation"
+    },
+    {
+      "id": 53,
+      "name": "Look into the ashes",
+      "type": "Event",
+      "description": "Event card for investigation"
+    },
+    {
+      "id": 54,
+      "name": "Card trade",
+      "type": "Event",
+      "description": "Event card for trading mechanics"
+    },
+    {
+      "id": 55,
+      "name": "Card trade",
+      "type": "Event",
+      "description": "Event card for trading mechanics"
+    },
+    {
+      "id": 56,
+      "name": "Card trade",
+      "type": "Event",
+      "description": "Event card for trading mechanics"
+    },
+    {
+      "id": 57,
+      "name": "And then there was one more...",
+      "type": "Event",
+      "description": "Event card with dramatic effect"
+    },
+    {
+      "id": 58,
+      "name": "And then there was one more...",
+      "type": "Event",
+      "description": "Event card with dramatic effect"
+    },
+    {
+      "id": 59,
+      "name": "Early train to paddington",
+      "type": "Event",
+      "description": "Event card for escape mechanics"
+    },
+    {
+      "id": 60,
+      "name": "Early train to paddington",
+      "type": "Event",
+      "description": "Event card for escape mechanics"
+    },
+    {
+      "id": 61,
+      "name": "Cards off the table",
+      "type": "Event",
+      "description": "Event card that affects cards in play"
+    }
+  ]
+}

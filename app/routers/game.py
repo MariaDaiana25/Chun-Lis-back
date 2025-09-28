@@ -10,7 +10,9 @@ from app.schemas.schemas import (
     EndTurnResponse,
     EndTurnRequest,
     GameCreateRequest,
-    GameCreateResponse
+    GameCreateResponse,
+    SecretsDistributeRequest,
+    SecretsDistributeResponse
     )
 from app.schemas.deck_schema import DeckResponse
 from app.db.database import get_session
@@ -20,7 +22,8 @@ from app.services.game_service import (
     start_game_logic,
     create_game_logic,
     end_turn_logic,
-    cantidad_mazo_regular_y_descarte
+    cantidad_mazo_regular_y_descarte,
+    repartir_secretos
     )
 from app.utils.websockets_manager import manager
 
@@ -71,3 +74,6 @@ async def get_deck_amounts(game_id: str, session: AsyncSession = Depends(get_ses
     """
     return await cantidad_mazo_regular_y_descarte(game_id, session)
 
+@router.post("/repartir-secretos", response_model=SecretsDistributeResponse, status_code=status.HTTP_200_OK)
+async def repartir_secretos_endpoint(request: SecretsDistributeRequest, session: AsyncSession = Depends(get_session)) -> SecretsDistributeResponse:
+    return await repartir_secretos(request, session)
