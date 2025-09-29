@@ -57,6 +57,17 @@ class DiscardCardResponse(BaseModel):
     remaining_in_discard_deck: int
     success: bool
 
+class DiscardCardObligatedRequest(BaseModel):
+    player_id: int
+    game_id: str
+    card_id: str  # Solo una carta
+
+class DiscardCardObligatedResponse(BaseModel):
+    card_id: str  
+    remaining_cards_in_hand: int
+    remaining_in_discard_deck: int
+    success: bool
+
 class EndTurnRequest(BaseModel):
     player_id: int
     game_id: str
@@ -71,6 +82,15 @@ class EndTurnResponse(BaseModel):
     next_player_name: str
     current_turn_index: int
     total_players: int
+
+class PassActionRequest(BaseModel):
+    player_id: int
+    game_id: str
+
+class PassActionResponse(BaseModel):
+    success: bool
+    phase: str
+    message: str
 
 class TurnInfoResponse(BaseModel):
     game_id: str

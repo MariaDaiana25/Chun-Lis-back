@@ -12,7 +12,9 @@ from app.schemas.schemas import (
     EndTurnResponse,
     GameCreateRequest,
     GameCreateResponse,
-    TurnInfoResponse)
+    TurnInfoResponse,
+    PassActionRequest,
+    PassActionResponse)
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -328,19 +330,39 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
     if player.name != current_player_name:
         raise HTTPException(status_code=403, detail="No es tu turno")
 
+    # ===============================================
+    # Validación: El jugador debe haber descartado al menos una carta antes de pasar el turno
+    # y debe estar en la etapa correcta
+    # ===============================================
+    if game.turn_phase != "discard_and_end_turn":
+        raise HTTPException(status_code=400, detail="No puedes terminar el turno sin pasar la acción principal y descartar.")
+
+    result_hand = await session.execute(
+        select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id)
+    )
+    hand = result_hand.scalars().first()
+    if not hand:
+        raise HTTPException(status_code=404, detail="Mano no encontrada")
+
+    if not hasattr(game, "discard_pile") or not game.discard_pile:
+        raise HTTPException(status_code=400, detail="Debes descartar al menos una carta antes de pasar el turno.")
+
     try:
         # Actualiza el campo jugador_con_turno, o sea al siguiente jugador.
 
         game.current_turn_index = (game.current_turn_index + 1) % len(game.turn_order)  # esto %(módulo) hace que cuando llegue al final, vuelva al principio.
         next_player_name = game.turn_order[game.current_turn_index]
-        
+
+    # Se establece la etapa del turno para el siguiente jugador
+        game.turn_phase = "main_action"
+
         # Encontrar el ID del siguiente jugador
         next_player = None
         for p in game.players:
             if p.name == next_player_name:
                 next_player = p
                 break
-        
+
         await session.commit()
 
         # Notificación por WebSocket
@@ -375,6 +397,64 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
     except Exception as e:
         await session.rollback()
         raise HTTPException(status_code=500, detail="Error al terminar el turno") from e
+    
+
+
+
+async def pass_action_logic(request: PassActionRequest, session: AsyncSession) -> PassActionResponse:
+    '''Permite al jugador pasar la acción principal y
+    transiciona el estado del turno a para descartar y poder finalizar el turno'''
+    
+    # Busca la partida con todos los jugadores
+    result = await session.execute(
+        select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id)
+    )
+    game = result.scalars().first()
+
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+    
+    if not game.started:
+        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
+
+    # Verifica que el jugador existe y está en la partida
+    player = await session.get(Player, request.player_id)
+    if not player or player.game_id != request.game_id:
+        raise HTTPException(status_code=404, detail="Jugador no está en la partida")
+
+    # Verifica que sea el turno del jugador
+    if not game.turn_order or len(game.turn_order) == 0:
+        raise HTTPException(status_code=400, detail="Orden de turnos no establecido")
+    
+    current_player_name = game.turn_order[game.current_turn_index]
+    if player.name != current_player_name:
+        raise HTTPException(status_code=403, detail="No es tu turno")
+
+    try:
+
+    # Guardar la etapa del turno en el modelo Game
+        game.turn_phase = "discard_and_end_turn"
+        await session.commit()
+
+        await manager.broadcast(request.game_id, {
+            "event": "action_passed",
+            "game_id": request.game_id,
+            "player": player.name,
+            "message": f"{player.name} ha pasado su acción principal."
+        })
+
+        return PassActionResponse(
+            success=True,
+            phase="discard_and_end_turn",  # Nuevo estado del turno
+            message="Decidiste no ejecutar acción. Tienes que descartar al menos una para terminar tu turno."
+        )
+
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail="Error al pasar la acción") from e
+
+
+
 
 async def cantidad_mazo_regular_y_descarte(game_id: str, session: AsyncSession) -> DeckResponse:
     """
@@ -387,6 +467,9 @@ async def cantidad_mazo_regular_y_descarte(game_id: str, session: AsyncSession) 
     regular_count = len(game.deck) if hasattr(game, 'deck') and game.deck else 0
     discard_count = len(game.discard_pile) if hasattr(game, 'discard_pile') and game.discard_pile else 0
     return DeckResponse(regular_deck_count=regular_count, discard_pile_count=discard_count)
+
+
+
 
 async def get_turn_info_logic(game_id: str, session: AsyncSession) -> TurnInfoResponse:
     """
