@@ -30,6 +30,9 @@ def generar_mazo_inicial():
     for nombre, cantidad in cartas_cantidades:
         mazo.extend([nombre] * cantidad)
     random.shuffle(mazo)
+
+    # Esto es para asegurar que 'Murderer Escapes!' esté al final del mazo principal
+    mazo = [carta for carta in mazo if carta != "Murderer Escapes!"] + ["Murderer Escapes!"]
     return mazo
 
 
