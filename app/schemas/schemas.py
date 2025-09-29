@@ -83,6 +83,15 @@ class EndTurnResponse(BaseModel):
     current_turn_index: int
     total_players: int
 
+class PassActionRequest(BaseModel):
+    player_id: int
+    game_id: str
+
+class PassActionResponse(BaseModel):
+    success: bool
+    phase: str
+    message: str
+
 class TurnInfoResponse(BaseModel):
     game_id: str
     current_player_id: int       # jugador que está en turno

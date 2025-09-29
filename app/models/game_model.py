@@ -29,6 +29,9 @@ class Game(Base):
     secretos_por_jugador = Column(MutableDict.as_mutable(JSON), default=dict)
     ultima_carta_visible = Column(String(100), nullable=True)  # Para guardar la última carta visible del mazo principal.
 
+    # Etapa del turno actual: "main_action", "discard_and_end_turn", etc.
+    turn_phase = Column(String(30), default="main_action")
+
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
     #Es una lista con todas las manos (cartas) que están en este juego.

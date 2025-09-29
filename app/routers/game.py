@@ -11,10 +11,13 @@ from app.schemas.schemas import (
     EndTurnRequest,
     GameCreateRequest,
     GameCreateResponse,
-    TurnInfoResponse
+    TurnInfoResponse,
+    PassActionRequest,
+    PassActionResponse
     )
+
 from app.schemas.deck_schema import DeckResponse
-from app.db.database import get_session
+
 from app.services.game_service import (
     join_game_logic,
     list_games_logic,
@@ -23,10 +26,11 @@ from app.services.game_service import (
     end_turn_logic,
     cantidad_mazo_regular_y_descarte,
     get_turn_info_logic,
-    finish_game_logic
+    finish_game_logic,
+    pass_action_logic
     )
 from app.utils.websockets_manager import manager
-
+from app.db.database import get_session
 from app.models.game_model import Game
 from sqlalchemy.future import select
 import uuid
@@ -70,11 +74,16 @@ async def get_deck_amounts(game_id: str, session: AsyncSession = Depends(get_ses
     return await cantidad_mazo_regular_y_descarte(game_id, session)
 
 # 7. Obtener información del turno
-@router.get("{/game_id}/turns", response_model=TurnInfoResponse, status_code=status.HTTP_200_OK)
+@router.get("/{game_id}/turns", response_model=TurnInfoResponse, status_code=status.HTTP_200_OK)
 async def get_turn_info(game_id:str, session: AsyncSession = Depends(get_session)):
     return await get_turn_info_logic(game_id, session)
 
-# 8. Consultar secretos repartidos
+# 8. No ejecutar acción
+@router.post("/pass-action", response_model=PassActionResponse, status_code=status.HTTP_200_OK)
+async def pass_action(request: PassActionRequest, session: AsyncSession = Depends(get_session)):
+    return await pass_action_logic(request, session)
+
+# 9. Consultar secretos repartidos
 @router.get("/{game_id}/secretos", status_code=status.HTTP_200_OK)
 async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session)):
     result = await session.execute(select(Game).where(Game.id == game_id))
