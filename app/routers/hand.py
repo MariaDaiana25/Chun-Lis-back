@@ -33,11 +33,6 @@ async def obtener_mano_endpoint(game_id: str, player_id: int,
 async def discard_card(request: DiscardCardRequest, session: AsyncSession = Depends(get_session)):
     return await descarte_carta(request, session)
 
-# Ruta: Descarte obligatorio
-# @router.post("/discard-card-obligated", response_model=DiscardCardResponse)
-#async def discard_card_obligated(request: DiscardCardObligatedRQ, session: AsyncSession = Depends(get_session)):
-#    return await descarte_carta_obligatorio(request, session)
-
 
 # Ruta: Descarte Obligatorio
 @router.post("/discard-card-obligated", response_model=DiscardCardObligatedResponse, status_code=status.HTTP_200_OK)
