@@ -7,12 +7,13 @@ from app.db.database import get_session
 from app.services.hand_service import (
     obtener_mano_simple,
     descarte_carta,
-    #descarte_carta_obligatorio,
+    descarte_carta_obligatorio,
 )
 from app.schemas.schemas import (
     DiscardCardRequest,
     DiscardCardResponse,
-    #DiscardCardObligatedRQ
+    DiscardCardObligatedRequest,
+    DiscardCardObligatedResponse
 )
 from app.schemas.hand_schema import HandResponse
 from app.utils.websockets_manager import manager
@@ -32,7 +33,8 @@ async def obtener_mano_endpoint(game_id: str, player_id: int,
 async def discard_card(request: DiscardCardRequest, session: AsyncSession = Depends(get_session)):
     return await descarte_carta(request, session)
 
-# Ruta: Descarte obligatorio
-# @router.post("/discard-card-obligated", response_model=DiscardCardResponse)
-#async def discard_card_obligated(request: DiscardCardObligatedRQ, session: AsyncSession = Depends(get_session)):
-#    return await descarte_carta_obligatorio(request, session)
+
+# Ruta: Descarte Obligatorio
+@router.post("/discard-card-obligated", response_model=DiscardCardObligatedResponse, status_code=status.HTTP_200_OK)
+async def discard_card_obligated(request: DiscardCardObligatedRequest, session: AsyncSession = Depends(get_session)):
+    return await descarte_carta_obligatorio(request, session)
