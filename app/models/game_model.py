@@ -14,6 +14,7 @@ class Game(Base):
     #Estado de la partida
     id = Column(String(50), primary_key=True)
     started = Column(Boolean, default=False)
+    finished = Column(Boolean, default=False)  # Indica si la partida terminó
     max_players = Column(Integer)
     private = Column(Boolean, default=False)
     
@@ -22,10 +23,11 @@ class Game(Base):
     #Informacion relacionada al juego
     turn_order = Column(JSON, default=[])
     current_turn_index = Column(Integer, default=0) # Indice del jugador con turno actualizado
-    draw_cards = Column(MutableList.as_mutable(JSON), default=[]) 
+    draw_cards = Column(MutableList.as_mutable(JSON), default=[])
     discard_pile = Column(MutableList.as_mutable(JSON), default=[])
-    deck = Column(MutableList.as_mutable(JSON), default=[]) 
+    deck = Column(MutableList.as_mutable(JSON), default=[])
     secretos_por_jugador = Column(MutableDict.as_mutable(JSON), default=dict)
+    ultima_carta_visible = Column(String(100), nullable=True)  # Para guardar la última carta visible del mazo principal.
 
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")

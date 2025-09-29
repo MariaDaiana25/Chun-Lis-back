@@ -22,7 +22,8 @@ from app.services.game_service import (
     create_game_logic,
     end_turn_logic,
     cantidad_mazo_regular_y_descarte,
-    get_turn_info_logic
+    get_turn_info_logic,
+    finish_game_logic
     )
 from app.utils.websockets_manager import manager
 
@@ -74,7 +75,7 @@ async def get_turn_info(game_id:str, session: AsyncSession = Depends(get_session
     return await get_turn_info_logic(game_id, session)
 
 # 8. Consultar secretos repartidos
-@router.get("/partidas/{game_id}/secretos", status_code=status.HTTP_200_OK)
+@router.get("/{game_id}/secretos", status_code=status.HTTP_200_OK)
 async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session)):
     result = await session.execute(select(Game).where(Game.id == game_id))
     game = result.scalars().first()
@@ -82,7 +83,11 @@ async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session
         return {"error": "Partida no encontrada"}
     return {"secretos_por_jugador": game.secretos_por_jugador}
 
-# 9. Websocket
+@router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
+async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)):
+    return await finish_game_logic(game_id, session)
+
+# 10. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
     await manager.connect(game_id, websocket, player_name = name)

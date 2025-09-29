@@ -239,7 +239,7 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
             secretos_por_jugador[player.id] = secretos
 
         # Repartir cartas iniciales desde el mazo principal
-        mazo_principal_copia = mazo_principal.copy()
+        mazo_principal_copia = [c for c in mazo_principal if c != "Murderer Escapes!"]
         random.shuffle(mazo_principal_copia)
         manos_por_jugador = {}
         for player in jugadores:
@@ -250,6 +250,11 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                 cartas_a_repartir.append(carta)
                 i += 1
             manos_por_jugador[player.id] = cartas_a_repartir
+
+        # Esto es para asegurar que 'Murderer Escapes!' esté al final del mazo principal
+        cartas_repartidas = [carta for mano in manos_por_jugador.values() for carta in mano]
+        mazo_final = [c for c in mazo_principal if c not in cartas_repartidas and c != "Murderer Escapes!"]
+        mazo_final.append("Murderer Escapes!")
 
         for player in jugadores:
             result_hand = await session.execute(
@@ -411,3 +416,30 @@ async def get_turn_info_logic(game_id: str, session: AsyncSession) -> TurnInfoRe
         current_turn_index=game.current_turn_index,
         total_players=len(game.players)
     )
+
+async def finish_game_logic(game_id: str, session: AsyncSession):
+    """
+    Finaliza la partida indicada por game_id.
+
+    """
+    # 1. Buscar la partida por ID
+    result = await session.execute(select(Game).where(Game.id == game_id))
+    game = result.scalars().first()
+    if not game:
+        raise HTTPException(status_code=404, detail="Partida no encontrada")
+
+    # 2. Verificar si el mazo está vacío
+    if len(game.deck) == 0:
+        print("DEBUG deck:", game.deck)
+        print("DEBUG discard_pile:", game.discard_pile)
+        print("DEBUG secretos_por_jugador:", game.secretos_por_jugador)
+        # Por reglas, la carta visible al vaciar el mazo es siempre 'Murderer Escapes!'
+        asesino_nombre = None
+        for player_id, secretos in game.secretos_por_jugador.items():
+            if "You're the Murderer!!" in secretos:
+                asesino = await session.get(Player, player_id)
+                asesino_nombre = asesino.name if asesino else None
+                break
+        game.finished = True
+        await session.commit()
+        return {"winner": asesino_nombre, "reason": "The Murderer Escapes!"}

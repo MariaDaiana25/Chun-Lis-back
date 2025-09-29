@@ -46,6 +46,10 @@ async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: As
         raise HTTPException(status_code=400, detail="No hay cartas en el mazo")
     
     try:
+        # Para guardar la última carta visible cuando queda una sola carta en el mazo es correcto.
+        if len(game.deck) == 1:
+            game.ultima_carta_visible = game.deck[0]
+            await session.commit()
         # Tomar carta superior del mazo
         added_card = game.deck.pop(0)
         
