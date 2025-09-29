@@ -1,6 +1,0 @@
-{
-  "test_draw_card.py::test_draw_card_game_not_found": true,
-  "test_draw_card.py::test_draw_card_insufficient_cards": true,
-  "test_deck_amounts.py::test_jugadores_toman_y_descartan_cartas": true,
-  "test_deck_amounts.py::test_cantidad_mazo_regular_y_descarte_success": true
-}
