@@ -1,6 +1,6 @@
 # pylint: disable=missing-function-docstring
 
-from fastapi import APIRouter, status, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, status, Depends, WebSocket, WebSocketDisconnect, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.schemas import (
     JoinGameRequest,
@@ -73,16 +73,6 @@ async def get_deck_amounts(game_id: str, session: AsyncSession = Depends(get_ses
 async def get_turn_info(game_id:str, session: AsyncSession = Depends(get_session)):
     return await get_turn_info_logic(game_id, session)
 
-# 8. Websocket
-@router.websocket("/ws/{game_id}")
-async def websocket_endpoint(websocket: WebSocket, game_id: str):
-    await manager.connect(game_id, websocket)
-    try:
-        while True:
-            await websocket.receive_text() #mantiene la conexión abierta
-    except WebSocketDisconnect:
-        manager.disconnect(game_id, websocket)
-
 # 8. Consultar secretos repartidos
 @router.get("/partidas/{game_id}/secretos", status_code=status.HTTP_200_OK)
 async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session)):
@@ -92,3 +82,12 @@ async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session
         return {"error": "Partida no encontrada"}
     return {"secretos_por_jugador": game.secretos_por_jugador}
 
+# 9. Websocket
+@router.websocket("/ws/{game_id}")
+async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
+    await manager.connect(game_id, websocket, player_name = name)
+    try:
+        while True:
+            await websocket.receive_text() #mantiene la conexión abierta
+    except WebSocketDisconnect:
+        manager.disconnect(game_id, websocket)
