@@ -1,46 +1,59 @@
 import random
 
+
+# --- MAZO PRINCIPAL ---
 def generar_mazo_inicial():
-    # Puse 40 a modo de ejemplo.
-    mazo = [f"carta_{i}" for i in range(1, 41)]
+    cartas_cantidades = [
+        ("Harley Quin Wildcard", 4),
+        ("Adriane Oliver", 3),
+        ("Miss Marple", 3),
+        ("Parker Pyne", 3),
+        ("Tommy Beresford", 2),
+        ("Lady Eileen 'Bundle' Brent", 3),
+        ("Tuppence Beresford", 2),
+        ("Hercule Poirot", 3),
+        ("Mr Satterthwaite", 2),
+        ("Not so fast", 10),
+        ("Blackmailed", 1),
+        ("Social Faux Pas", 3),
+        ("Delay the murderer's escape!", 3),
+        ("Point your suspicions", 3),
+        ("Dead card folly", 3),
+        ("Another Victim", 2),
+        ("Look into the ashes", 3),
+        ("Card trade", 3),
+        ("And then there was one more...", 2),
+        ("Early train to Paddington", 2),
+        ("Cards off the table", 1)
+    ]
+    mazo = []
+    for nombre, cantidad in cartas_cantidades:
+        mazo.extend([nombre] * cantidad)
     random.shuffle(mazo)
     return mazo
 
-cartas_secretos = [
-    "asesino", "secreto1", "secreto2", "secreto3", "secreto4", "secreto5",
-    "secreto6", "secreto7", "secreto8", "secreto9", "secreto10",
-    "secreto11", "secreto12", "secreto13", "secreto14", "secreto15",
-    "secreto16", "secreto17"
-]
 
-def repartir_secretos(jugadores, carta_asesino, cartas_secretos):
+# --- MAZO DE SECRETOS SEGÚN CANTIDAD DE JUGADORES ---
+def generar_mazo_secretos_por_jugadores(num_jugadores):
     """
-    Reparte las cartas secretas entre los jugadores.
-    - Un jugador recibe la carta de asesino y 2 secretos normales.
-    - Los demás reciben 3 secretos normales.
-    - cartas_secretos debe tener al menos (3 * n_jugadores - 1) cartas normales + 1 asesino.
+    Genera el mazo de secretos según la cantidad de jugadores, basado en las reglas:
+    - 2 jugadores: 5 "Secret" + "You're The Murderer!!"
+    - 3 jugadores: 8 "Secret" + "You're The Murderer!!"
+    - 4 jugadores: 11 "Secret" + "You're The Murderer!!"
+    - 5 jugadores: 13 "Secret" + "You're The Murderer!!" + "You're The Accomplice!"
+    - 6 jugadores: 16 "Secret" + "You're The Murderer!!" + "You're The Accomplice!"
     """
-
-    if len(jugadores) < 2:
-        raise ValueError("Debe haber al menos 2 jugadores")
-    if carta_asesino not in cartas_secretos:
-        raise ValueError("La carta de asesino debe estar en la lista de secretos")
-    # Quitar asesino de la lista de normales
-    cartas_normales = [c for c in cartas_secretos if c != carta_asesino]
-    jugador_asesino = random.choice(jugadores)
-    secretos_por_jugador = {}
-    usados = set()
-    # Asignar asesino
-    secretos_asesino = [carta_asesino]
-    normales_para_asesino = random.sample([c for c in cartas_normales if c not in usados], 2)
-    usados.update(normales_para_asesino)
-    secretos_asesino.extend(normales_para_asesino)
-    secretos_por_jugador[jugador_asesino.id] = secretos_asesino
-    # Asignar normales a los demás
-    for jugador in jugadores:
-        if jugador.id == jugador_asesino.id:
-            continue
-        normales = random.sample([c for c in cartas_normales if c not in usados], 3)
-        usados.update(normales)
-        secretos_por_jugador[jugador.id] = normales
-    return secretos_por_jugador
+    if num_jugadores == 2:
+        mazo = ["Secret"] * 5 + ["You're the Murderer!!"]
+    elif num_jugadores == 3:
+        mazo = ["Secret"] * 8 + ["You're the Murderer!!"]
+    elif num_jugadores == 4:
+        mazo = ["Secret"] * 11 + ["You're the Murderer!!"]
+    elif num_jugadores == 5:
+        mazo = ["Secret"] * 13 + ["You're the Murderer!!", "You're the Accomplice!"]
+    elif num_jugadores == 6:
+        mazo = ["Secret"] * 16 + ["You're the Murderer!!", "You're the Accomplice!"]
+    else:
+        raise ValueError("Cantidad de jugadores inválida para el mazo de secretos")
+    random.shuffle(mazo)
+    return mazo

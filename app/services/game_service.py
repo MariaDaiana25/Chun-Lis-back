@@ -22,7 +22,8 @@ import uuid
 from datetime import datetime
 from app.schemas.deck_schema import DeckResponse
 from app.utils.deck_utils import generar_mazo_inicial
-from app.utils.deck_utils import repartir_secretos, cartas_secretos
+from app.utils.deck_utils import generar_mazo_inicial, generar_mazo_secretos_por_jugadores
+import random
 
 
 #LÓGICA DE NEGOCIO
@@ -216,33 +217,55 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
     try:
         game.started = True
         game.turn_order = turn_order  # Guardar el orden de turnos
-        # Repartir cartas a todos los jugadores al iniciar la partida
-        CARTAS_INICIALES = 6 # Creo que eran 6 cartas, cualquier cosa modificar.
-        for player in game.players:
-            # Buscar la mano existente (creada vacía al unirse)
+        
+        CARTAS_SECRETOS = 3
+        CARTAS_INICIALES = 6
+        jugadores = game.players
+
+        # Generar ambos mazos
+        mazo_principal = generar_mazo_inicial()
+        mazo_secretos = generar_mazo_secretos_por_jugadores(len(jugadores))
+
+        # Repartir secretos desde el mazo de secretos
+        secretos_por_jugador = {}
+        mazo_secretos_copia = mazo_secretos.copy()
+        for player in jugadores:
+            secretos = []
+            i = 0
+            while i < CARTAS_SECRETOS and mazo_secretos_copia:
+                carta = mazo_secretos_copia.pop(0)
+                secretos.append(carta)
+                i += 1
+            secretos_por_jugador[player.id] = secretos
+
+        # Repartir cartas iniciales desde el mazo principal
+        mazo_principal_copia = mazo_principal.copy()
+        random.shuffle(mazo_principal_copia)
+        manos_por_jugador = {}
+        for player in jugadores:
+            cartas_a_repartir = []
+            i = 0
+            while i < CARTAS_INICIALES and mazo_principal_copia:
+                carta = mazo_principal_copia.pop(0)
+                cartas_a_repartir.append(carta)
+                i += 1
+            manos_por_jugador[player.id] = cartas_a_repartir
+
+        for player in jugadores:
             result_hand = await session.execute(
                 select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id)
             )
             hand = result_hand.scalars().first()
+            cartas_a_repartir = manos_por_jugador.get(player.id, [])
             if hand:
-                # Repartir cartas del mazo solo si la mano está vacía
-                if not hand.cards:
-                    cartas_a_repartir = game.deck[:CARTAS_INICIALES]
-                    game.deck = game.deck[CARTAS_INICIALES:]
-                    hand.cards = cartas_a_repartir
+                hand.cards = cartas_a_repartir
             else:
-                # Si no existe la mano, crearla con las cartas
-                cartas_a_repartir = game.deck[:CARTAS_INICIALES]
-                game.deck = game.deck[CARTAS_INICIALES:]
                 new_hand = Hand(player_id=player.id, game_id=game_id, cards=cartas_a_repartir)
                 session.add(new_hand)
-        
-        # --- LÓGICA DE REPARTO DE SECRETOS ---
 
-        secretos_por_jugador = repartir_secretos(game.players, "asesino", cartas_secretos)
+        game.deck = mazo_principal_copia
         game.secretos_por_jugador = secretos_por_jugador
 
-        # --- FIN LÓGICA DE REPARTO DE SECRETOS ---
         
         await session.commit()
         
