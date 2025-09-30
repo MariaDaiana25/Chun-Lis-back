@@ -67,6 +67,7 @@ async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: As
         })
         
         # Commit de los cambios
+        game.turn_phase = "discard_and_end_turn"
         await session.commit()
         
         return DrawFromDeckResponse(

@@ -99,6 +99,12 @@ async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)
 # 10. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
+    import logging
+    logging.warning(f"WebSocket intento de conexión: game_id={game_id}, name='{name}'")
+    if not name or not name.strip() or name == "Anon":
+        logging.error(f"Conexión rechazada: nombre inválido ('{name}')")
+        await websocket.close(code=403)
+        return
     await manager.connect(game_id, websocket, player_name = name)
     try:
         while True:
