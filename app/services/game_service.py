@@ -195,8 +195,15 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
     if not game:
         raise HTTPException(status_code=404, detail="La partida no existe")
         
-    if game.started:            
-        raise HTTPException(status_code=400, detail="La partida ya ha comenzado")
+    if game.started:
+        return StartGameResponse(
+            id=game.id,
+            started=game.started,
+            max_players=game.max_players,
+            players=[p.name for p in game.players],
+            turn_order=getattr(game, "turn_order", []),
+            current_turn_index=getattr(game, "current_turn_index", 0)
+        )
     
     if len(game.players) < 2:            
         raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente para iniciar")
@@ -275,6 +282,13 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
 
         
         await session.commit()
+        
+        # Notificar a todos los conectados que la partida ha iniciado
+        await manager.broadcast(game_id, {
+            "event": "game_started",
+            "game_id": game_id,
+            "message": "La partida ha comenzado"
+        })
         
         await manager.broadcast(game_id, {
             "event": "game_started",
