@@ -45,41 +45,35 @@ async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: As
     if not game.deck or len(game.deck) == 0:
         raise HTTPException(status_code=400, detail="No hay cartas en el mazo")
     
-    try:
-        # Para guardar la última carta visible cuando queda una sola carta en el mazo es correcto.
-        if len(game.deck) == 1:
-            game.ultima_carta_visible = game.deck[0]
-            await session.commit()
-        # Tomar carta superior del mazo
-        added_card = game.deck.pop(0)
+    # Antes de permitir robar
+    if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+        game.cartas_por_levantar = {}
+    puede_levantar = game.cartas_por_levantar.get(str(player.id), 0)
+    faltan_para_seis = 6 - len(hand.cards)
+    if puede_levantar <= 0 or faltan_para_seis <= 0:
+        raise HTTPException(status_code=400, detail="No puedes levantar más cartas este turno")
+    # Permitir solo levantar una carta por llamada
+    added_card = game.deck.pop(0)
+    hand.cards.append(added_card)
+    game.cartas_por_levantar[str(player.id)] -= 1
+    await session.commit()
         
-        # Agregar la carta a la mano del jugador
-        hand.cards.append(added_card)
+    # Broadcast del evento
+    await manager.broadcast(game_id, {
+        "event": "draw_from_deck",
+        "game_id": game_id,
+        "player_id": request.player_id,
+        "player_name": player.name,
+        "added_card": added_card,
+        "remaining_in_deck": len(game.deck)
+    })
         
-        # Broadcast del evento
-        await manager.broadcast(game_id, {
-            "event": "draw_from_deck",
-            "game_id": game_id,
-            "player_id": request.player_id,
-            "player_name": player.name,
-            "added_card": added_card,
-            "remaining_in_deck": len(game.deck)
-        })
-        
-        # Commit de los cambios
-        game.turn_phase = "discard_and_end_turn"
-        await session.commit()
-        
-        return DrawFromDeckResponse(
-            player_id=request.player_id,
-            player_hand=hand.cards,
-            added_card=added_card,
-            remaining_deck=len(game.deck)
-        )
-        
-    except Exception as e:
-        await session.rollback()
-        raise HTTPException(status_code=500, detail="Error al sacar carta del mazo") from e
+    return DrawFromDeckResponse(
+        player_id=request.player_id,
+        player_hand=hand.cards,
+        added_card=added_card,
+        remaining_deck=len(game.deck)
+    )
 
 
 async def tomar_carta(request: DrawCardRequest, session: AsyncSession) -> DrawCardResponse:

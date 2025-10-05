@@ -34,6 +34,7 @@ from app.db.database import get_session
 from app.models.game_model import Game
 from sqlalchemy.future import select
 import uuid
+import logging
 
 #SOLO DEFINE RUTAS
 
@@ -99,15 +100,35 @@ async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)
 # 10. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
-    import logging
-    logging.warning(f"WebSocket intento de conexión: game_id={game_id}, name='{name}'")
+
+    logging.info(f"WebSocket intento de conexión: game_id={game_id}, name='{name}'")
+
     if not name or not name.strip() or name == "Anon":
         logging.error(f"Conexión rechazada: nombre inválido ('{name}')")
         await websocket.close(code=403)
         return
-    await manager.connect(game_id, websocket, player_name = name)
+
     try:
+        logging.info(f"Aceptando conexión WebSocket para {name} en partida {game_id}")
+        await manager.connect(game_id, websocket, player_name=name)
+        logging.info(f"WebSocket conectado exitosamente")
+
         while True:
-            await websocket.receive_text() #mantiene la conexión abierta
+            try:
+                data = await websocket.receive_text()
+                logging.debug(f"Mensaje recibido del WebSocket: {data}")
+                # Aquí puedes procesar mensajes del cliente si es necesario
+            except WebSocketDisconnect:
+                logging.info(f"Cliente desconectó WebSocket para {name}")
+                break
+            except Exception as e:
+                logging.error(f"Error procesando mensaje WebSocket: {e}")
+                break
+
     except WebSocketDisconnect:
+        logging.info(f"WebSocket desconectado para {name}")
+    except Exception as e:
+        logging.error(f"Error en WebSocket: {e}")
+    finally:
         manager.disconnect(game_id, websocket)
+        logging.info(f"Limpieza de WebSocket completada para {name}")

@@ -126,6 +126,16 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
             "remaining_in_discard_deck": remaining_discard
         })
 
+        # Después de descartar cartas, se cambia la fase del turno a "discard_and_end_turn"
+        # para que el jugador pueda terminar el turno. Antes esto solo pasaba si se usaba el endpoint de pasar acción,
+        # pero ahora también ocurre al descartar normalmente.
+        descartadas = len(request.card_ids)
+        if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+            game.cartas_por_levantar = {}
+        game.cartas_por_levantar[str(request.player_id)] = descartadas
+        game.turn_phase = "discard_and_end_turn"
+        await session.commit()
+
         return DiscardCardResponse(
             card_ids=discarded_cards,
             remaining_cards_in_hand=remaining_cards,
@@ -234,6 +244,14 @@ async def descarte_carta_obligatorio(request: DiscardCardObligatedRequest, sessi
             "remaining_cards_in_hand": remaining_cards,
             "remaining_in_discard_deck": remaining_discard
         })
+
+        # Acá también después de descartar la carta obligatoria,
+        # se cambia la fase del turno a "discard_and_end_turn" para que el jugador pueda terminar el turno.
+        if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+            game.cartas_por_levantar = {}
+        game.cartas_por_levantar[str(request.player_id)] = 1  # Solo una carta descartada
+        game.turn_phase = "discard_and_end_turn"
+        await session.commit()
 
         return DiscardCardObligatedResponse(
             card_id=card_id,
