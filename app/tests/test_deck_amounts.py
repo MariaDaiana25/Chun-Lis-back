@@ -28,7 +28,7 @@ async def test_cantidad_mazo_regular_y_descarte_success():
     Prueba exitosa: retorna las cantidades correctas de mazo regular y descarte.
     """
     game_ = Game(id="game1", started=True, max_players=4)
-    game_.regular_deck = ["carta_1", "carta_2", "carta_3"]
+    game_.deck = ["carta_1", "carta_2", "carta_3"]  # <--- Cambiado!
     game_.discard_pile = ["desc_1", "desc_2"]
 
     mock_session = AsyncMock()

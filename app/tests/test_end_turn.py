@@ -54,6 +54,8 @@ async def test_end_turn_success():
         current_turn_index=0  # Es el turno de Ana
     )
     game.players = [player1, player2, player3]
+    game.turn_phase = "discard_and_end_turn"  # Necesario para pasar la validación
+    game.discard_pile = ["desc_1"]            # Necesario para pasar la validación
     
     request = EndTurnRequest(player_id=1, game_id="game1")  # Ana termina su turno
     
@@ -127,6 +129,8 @@ async def test_end_turn_game_not_started():
         turn_order=["Ana"],
         current_turn_index=0
     )
+    game.turn_phase = "discard_and_end_turn"
+    game.discard_pile = ["desc_1"]
     
     request = EndTurnRequest(player_id=1, game_id="game1")
     
@@ -160,6 +164,8 @@ async def test_end_turn_not_player_turn():
         turn_order=["Ana", "Bruno"],
         current_turn_index=1  # Es el turno de Bruno (con el índice 1)
     )
+    game.turn_phase = "discard_and_end_turn"
+    game.discard_pile = ["desc_1"]
     game.players = [player1, player2]
     
     request = EndTurnRequest(player_id=1, game_id="game1")  # Ana trata de terminar su turno
@@ -194,6 +200,8 @@ async def test_end_turn_player_not_in_game():
         turn_order=["Ana", "Bruno"],  # Solo Ana y Bruno se encuentran en la partida
         current_turn_index=0
     )
+    game.turn_phase = "discard_and_end_turn"
+    game.discard_pile = ["desc_1"]
     game.players = [player1, player2]
     
     # Carlos (id=3) no está en la partida pero trata de terminar turno
@@ -229,6 +237,8 @@ async def test_end_turn_cycle_back_to_first_player():
         turn_order=["Ana", "Bruno"],
         current_turn_index=1  # Es el turno de Bruno (quien último jugador)
     )
+    game.turn_phase = "discard_and_end_turn"
+    game.discard_pile = ["desc_1"]
     game.players = [player1, player2]
     
     request = EndTurnRequest(player_id=2, game_id="game1")  # Bruno termina su turno
@@ -271,6 +281,8 @@ async def test_end_turn_no_turn_order():
         turn_order=[],  # Sin orden de turnos
         current_turn_index=0
     )
+    game.turn_phase = "discard_and_end_turn"
+    game.discard_pile = ["desc_1"]
     game.players = [player1]
     
     request = EndTurnRequest(player_id=1, game_id="game1")
