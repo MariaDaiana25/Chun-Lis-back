@@ -6,9 +6,7 @@ Si buscas el test para tomar cartas específicas, se encuentra en test_draw_card
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
-from app.main import app
+from app.services.exceptions import GameError  # <-- Importá GameError
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -84,11 +82,11 @@ async def test_draw_from_deck_game_not_started():
     
     mock_session.execute.return_value = mock_result_game
     
-    # Debería lanzar HTTPException
-    with pytest.raises(Exception) as exc_info:
+
+    with pytest.raises(GameError) as exc_info:
         await draw_from_deck("test_game", request, mock_session)
     
-    assert "La partida no ha comenzado" in str(exc_info.value)
+    assert "la partida no ha comenzado" in str(exc_info.value).lower()
 
 
 @pytest.mark.asyncio
@@ -114,12 +112,10 @@ async def test_draw_from_deck_empty_deck():
     
     mock_session.execute.side_effect = [mock_result_game, mock_result_hand]
     mock_session.get.return_value = game.players[0]
-    
-    # Debería lanzar HTTPException
-    with pytest.raises(Exception) as exc_info:
+
+    with pytest.raises(GameError) as exc_info:
         await draw_from_deck("test_game", request, mock_session)
-    
-    assert "No hay cartas en el mazo" in str(exc_info.value)
+    assert "no hay cartas en el mazo" in str(exc_info.value).lower()
 
 
 @pytest.mark.asyncio
@@ -139,9 +135,8 @@ async def test_draw_from_deck_no_draws_left():
     mock_result_hand.scalars.return_value.first.return_value = hand
     mock_session.execute.side_effect = [mock_result_game, mock_result_hand]
     mock_session.get.return_value = game.players[0]
-
     with patch('app.services.card_service.manager') as mock_manager:
         mock_manager.broadcast = AsyncMock()
-        with pytest.raises(Exception) as exc_info:
+        with pytest.raises(GameError) as exc_info:
             await draw_from_deck("test_game", request, mock_session)
-        assert "No puedes levantar más cartas este turno" in str(exc_info.value)
+        assert "no puedes levantar más cartas este turno" in str(exc_info.value).lower()

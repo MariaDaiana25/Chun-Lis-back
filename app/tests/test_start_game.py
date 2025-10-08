@@ -13,10 +13,10 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from fastapi import HTTPException
 
 from app.schemas.schemas import StartGameRequest, StartGameResponse
 from app.services.game_service import start_game_logic
+from app.services.exceptions import GameError
 
 
 # Mock classes para evitar problemas de SQLAlchemy en tests
@@ -78,21 +78,17 @@ async def test_start_game_success():
 @pytest.mark.asyncio
 async def test_start_game_not_found():
     """Test cuando la partida no existe"""
-    
     request = StartGameRequest(host_id=1)
-    
-    # Mock de sesión que no encuentra la partida
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = None
     mock_session.execute.return_value = mock_result
-    
-    # Ejecutar y verificar excepción
-    with pytest.raises(HTTPException) as exc_info:
+
+    with pytest.raises(GameError) as exc_info:
         await start_game_logic("nonexistent_game", request, mock_session)
-    
-    assert exc_info.value.status_code == 404
-    assert "La partida no existe" in exc_info.value.detail
+
+    assert exc_info.value.code == 404
+    assert "La partida no existe" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
@@ -124,55 +120,43 @@ async def test_start_game_already_started():
 @pytest.mark.asyncio
 async def test_start_game_insufficient_players():
     """Test cuando no hay suficientes jugadores (menos de 2)"""
-    
-    # CAMBIO: Crear partida con solo 1 jugador (ahora insuficiente)
     game = MockGame(id="game1", started=False, max_players=4)
     game.players = [
         MockPlayer(id=1, name="Ana", birthdate=date(1995, 5, 15))
     ]
-    
     request = StartGameRequest(host_id=1)
-    
-    # Mock de la sesión
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
-    
-    # Ejecutar y verificar excepción
-    with pytest.raises(HTTPException) as exc_info:
+
+    with pytest.raises(GameError) as exc_info:
         await start_game_logic("game1", request, mock_session)
-    
-    assert exc_info.value.status_code == 400
-    assert "Cantidad de jugadores insuficiente para iniciar" in exc_info.value.detail
+
+    assert exc_info.value.code == 400
+    assert "Cantidad de jugadores insuficiente para iniciar" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
 async def test_start_game_host_not_in_game():
     """Test cuando el host no está en la partida"""
-    
-    # Crear partida sin el jugador que intenta iniciarla
     game = MockGame(id="game1", started=False, max_players=4)
     game.players = [
         MockPlayer(id=2, name="Bruno", birthdate=date(1985, 12, 20)),
         MockPlayer(id=3, name="Carlos", birthdate=date(2000, 3, 10)),
         MockPlayer(id=4, name="Diana", birthdate=date(1992, 8, 5))
     ]
-    
     request = StartGameRequest(host_id=1)  # El jugador 1 no está en la partida
-    
-    # Mock de la sesión
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
-    
-    # Ejecutar y verificar excepción
-    with pytest.raises(HTTPException) as exc_info:
+
+    with pytest.raises(GameError) as exc_info:
         await start_game_logic("game1", request, mock_session)
-    
-    assert exc_info.value.status_code == 403
-    assert "Solo el host puede iniciar la partida" in exc_info.value.detail
+
+    assert exc_info.value.code == 403
+    assert "Solo el host puede iniciar la partida" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
@@ -273,12 +257,11 @@ async def test_start_game_database_error():
     mock_session.commit.side_effect = Exception("Database error")
     mock_session.rollback = AsyncMock()
     
-    # Ejecutar y verificar excepción
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await start_game_logic("game1", request, mock_session)
     
-    assert exc_info.value.status_code == 500
-    assert "No se pudo iniciar la partida" in exc_info.value.detail
+    assert exc_info.value.code == 500
+    assert "No se pudo iniciar la partida" in str(exc_info.value)
     
     # Verificar que se hizo rollback
     mock_session.rollback.assert_awaited_once()

@@ -6,13 +6,13 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock
-from fastapi import HTTPException
 
 from app.models.hand_model import Hand
 from app.models.game_model import Game
 from app.models.player_model import Player
 
 from app.services.hand_service import obtener_mano, obtener_mano_simple
+from app.services.exceptions import GameError
 
 
 @pytest.mark.asyncio
@@ -67,10 +67,10 @@ async def test_obtener_mano_simple_game_not_found():
     mock_session = AsyncMock()
     mock_session.get.return_value = None
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await obtener_mano_simple(mock_session, "nonexistent", 1)
-    assert exc_info.value.status_code == 404
-    assert "Partida no encontrada" in str(exc_info.value.detail)
+    assert exc_info.value.code == 404
+    assert "Partida no encontrada" in str(exc_info.value)
 
 @pytest.mark.asyncio
 async def test_obtener_mano_simple_player_not_found():
@@ -84,10 +84,10 @@ async def test_obtener_mano_simple_player_not_found():
     mock_player_result.scalars.return_value.first.return_value = None
     mock_session.execute.return_value = mock_player_result
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await obtener_mano_simple(mock_session, "game1", 999)
-    assert exc_info.value.status_code == 404
-    assert "Jugador no encontrado en la partida" in str(exc_info.value.detail)
+    assert exc_info.value.code == 404
+    assert "Jugador no encontrado en la partida" in str(exc_info.value)
 
 @pytest.mark.asyncio
 async def test_obtener_mano_simple_hand_not_found():
@@ -108,7 +108,7 @@ async def test_obtener_mano_simple_hand_not_found():
 
     mock_session.execute.side_effect = [mock_player_result, mock_hand_result]
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await obtener_mano_simple(mock_session, "game1", 1)
-    assert exc_info.value.status_code == 404
-    assert "Mano no encontrada" in str(exc_info.value.detail)
+    assert exc_info.value.code == 404
+    assert "Mano no encontrada" in str(exc_info.value)

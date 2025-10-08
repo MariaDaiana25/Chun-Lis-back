@@ -18,6 +18,7 @@ from app.schemas.schemas import JoinGameRequest
 from app.services.game_service import join_game_logic
 from app.models.game_model import Game
 from app.models.player_model import Player
+from app.services.exceptions import GameError  # <-- Importá GameError
 
 
 @pytest.mark.asyncio
@@ -97,12 +98,12 @@ async def test_join_game_player_not_found():
     mock_session.execute.return_value = mock_result
     mock_session.get.return_value = None  # Jugador no existe
 
-    # Se espera que lance una excepción HTTP 404
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance GameError
+    with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
-    assert excinfo.value.status_code == 404
-    assert "Jugador con ID 999 no encontrado" in excinfo.value.detail
+    assert excinfo.value.code == 404
+    assert "Jugador con ID 999 no encontrado" in str(excinfo.value)
 
 
 @pytest.mark.asyncio
@@ -123,12 +124,12 @@ async def test_join_game_player_already_in_another_game():
     mock_session.execute.return_value = mock_result
     mock_session.get.return_value = existing_player
 
-    # Se espera que lance una excepción HTTP 400
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance GameError
+    with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
-    assert excinfo.value.status_code == 400
-    assert "El jugador Ana ya está en una partida" in excinfo.value.detail
+    assert excinfo.value.code == 400
+    assert "El jugador Ana ya está en una partida" in str(excinfo.value)
 
 
 @pytest.mark.asyncio
@@ -142,32 +143,12 @@ async def test_join_game_not_found():
     mock_result.scalars.return_value.first.return_value = None  # Partida no existe
     mock_session.execute.return_value = mock_result
 
-    # Se espera que lance una excepción HTTP 404
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance GameError
+    with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
-    assert excinfo.value.status_code == 404
-    assert excinfo.value.detail == "Partida no encontrada"
-    request = JoinGameRequest(game_id="nonexistent_game", player_id=1)
-
-    # Mock de session.execute() para que devuelva None
-    mock_session = AsyncMock()
-    mock_result = MagicMock()
-    mock_result.scalars.return_value.first.return_value = None
-    mock_session.execute.return_value = mock_result
-
-    # Se ejecuta la función y se espera que lance una excepción
-    with pytest.raises(HTTPException) as excinfo:
-        await join_game_logic(request, mock_session)
-
-    # Verifica que el código de error sea 404
-    # y que el mensaje sea el esperado
-
-    assert excinfo.value.status_code == 404
-    assert excinfo.value.detail == "Partida no encontrada"
-
-    # Verifica que no se haya intentado agregar o
-    # confirmar cambios en la base de datos
+    assert excinfo.value.code == 404
+    assert str(excinfo.value) == "Partida no encontrada"
     mock_session.commit.assert_not_awaited()
 
 @pytest.mark.asyncio
@@ -191,21 +172,12 @@ async def test_join_game_already_started():
     existing_player = Player(id=2, name="Ana", birthdate="1995-05-15", game_id=None)
     mock_session.get.return_value = existing_player
 
-    # Se ejecuta la función y se espera que lance una excepción
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance GameError
+    with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
-    # Verifica que el código de error sea 400
-    # y que el mensaje sea el esperado
-
-    assert excinfo.value.status_code == 400
-    assert excinfo.value.detail == "La partida ya ha comenzado"
-
-    # Verifica que no se haya intentado agregar o
-    # confirmar cambios en la base de datos
-    # Esto asegura que si la partida empez,
-    # no se agreguen más jugadores, ni que se hagan cambios
-    # en la base de datos
+    assert excinfo.value.code == 400
+    assert str(excinfo.value) == "La partida ya ha comenzado"
     mock_session.commit.assert_not_awaited()
 
 @pytest.mark.asyncio
@@ -229,25 +201,17 @@ async def test_join_game_full():
     existing_player = Player(id=3, name="Carlos", birthdate="1990-01-01", game_id=None)
     mock_session.get.return_value = existing_player
 
-    # Se ejecuta la función y se espera que lance una excepción
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance GameError
+    with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
-    # Verifica que el código de error sea 400
-    # y que el mensaje sea el esperado
-    assert excinfo.value.status_code == 400
-    assert excinfo.value.detail == "La partida está llena"
-
-    # Verifica que no se haya intentado agregar o
-    # confirmar cambios en la base de datos
-    # Esto asegura que si la partida está llena,
-    # no se agreguen más jugadores, ni que se hagan cambios
+    assert excinfo.value.code == 400
+    assert str(excinfo.value) == "La partida está llena"
     mock_session.commit.assert_not_awaited()
 
 @pytest.mark.asyncio
 async def test_join_game_duplicate_player():
-    # CAMBIO: Este test ya no es relevante porque ahora verificamos por player_id
-    # y la lógica cambió. En su lugar, probamos que un jugador ya en la partida no pueda unirse
+    # Ahora verificamos que un jugador ya en la partida no pueda unirse
     
     # Se crea una partida con un jugador con ID=1
     existing_player_in_game = Player(id=1, name="Ana", birthdate="1995-05-15", game_id="game4")
@@ -266,12 +230,10 @@ async def test_join_game_duplicate_player():
     # Mock del jugador que ya está en la partida
     mock_session.get.return_value = existing_player_in_game
 
-    # Se ejecuta la función y se espera que lance una excepción
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance GameError
+    with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
-    # Verifica que el código de error sea 400
-    assert excinfo.value.status_code == 400
-    assert "El jugador Ana ya está en una partida" in excinfo.value.detail
-    # no se agreguen más jugadores, ni que se hagan cambios
+    assert excinfo.value.code == 400
+    assert "El jugador Ana ya está en una partida" in str(excinfo.value)
     mock_session.commit.assert_not_awaited()
