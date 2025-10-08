@@ -248,8 +248,8 @@ async def test_descarte_carta_no_poseida():
 
     with pytest.raises(GameError) as exc:
         await descarte_carta(request, mock_session)
-    assert exc.value.status_code == 400
-    assert exc.value.detail == "No posees la carta"
+    assert exc.value.code == 400
+    assert exc.value.args[0] == "No posees la carta"
 
 @pytest.mark.asyncio
 async def test_descarte_carta_una_sola():
