@@ -96,8 +96,6 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
         if card_id not in hand.cards:
             raise HTTPException(status_code=400, detail=f"No posees la carta")
 
-    if len(request.card_ids) != len(set(request.card_ids)):
-        raise HTTPException(status_code=400, detail="No puedes descartar la misma carta varias veces")
 
     try:
         discarded_cards = []

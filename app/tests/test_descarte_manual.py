@@ -251,37 +251,6 @@ async def test_descarte_carta_no_poseida():
     assert exc.value.status_code == 400
     assert exc.value.detail == "No posees la carta"
 
-
-@pytest.mark.asyncio
-async def test_descarte_carta_duplicada():
-    """Test que verifica el manejo cuando hay cartas duplicadas en la lista de descarte"""
-
-    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
-    game1 = MockGame(id="game123", started=True, max_players=4, 
-                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
-    hand1 = MockHand(id=1, player_id=1, game_id="game123", 
-                    cards=["card1", "card2", "card3"])
-
-    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
-                               card_ids=["card1", "card1"])  # card1 duplicada
-
-    mock_session = AsyncMock()
-    
-    mock_game_result = MagicMock()
-    mock_game_result.scalars.return_value.first.return_value = game1
-    
-    mock_session.get.return_value = player1
-    
-    mock_hand_result = MagicMock()
-    mock_hand_result.scalars.return_value.first.return_value = hand1
-    mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
-
-    with pytest.raises(HTTPException) as exc:
-        await descarte_carta(request, mock_session)
-    assert exc.value.status_code == 400
-    assert exc.value.detail == "No puedes descartar la misma carta varias veces"
-
-
 @pytest.mark.asyncio
 async def test_descarte_carta_una_sola():
     """Test caso exitoso descartando una sola carta"""
