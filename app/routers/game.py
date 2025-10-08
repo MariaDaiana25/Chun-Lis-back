@@ -1,6 +1,6 @@
 # pylint: disable=missing-function-docstring
 
-from fastapi import APIRouter, status, Depends, WebSocket, WebSocketDisconnect, Query
+from fastapi import APIRouter, status, Depends, WebSocket, WebSocketDisconnect, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.schemas import (
     JoinGameRequest,
@@ -29,6 +29,7 @@ from app.services.game_service import (
     finish_game_logic,
     pass_action_logic
     )
+from app.services.exceptions import GameError
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
 from app.models.game_model import Game
@@ -44,27 +45,42 @@ router = APIRouter()
 # 1. Crear partida
 @router.post("/create-game", response_model=GameCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_game(request: GameCreateRequest, session: AsyncSession = Depends(get_session)):
-    return await create_game_logic(request, session)
+    try:
+        return await create_game_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 2. Unirse a partida
-@router.post("/join-game", response_model=GameStateResponse, status_code=status.HTTP_200_OK)
+@router.post("/join-game", response_model=GameStateResponse)
 async def join_game(request: JoinGameRequest, session: AsyncSession = Depends(get_session)):
-    return await join_game_logic(request, session)
+    try:
+        return await join_game_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 3. Iniciar partida
 @router.post("/start-game/{game_id}", response_model=GameStateResponse, status_code=status.HTTP_200_OK)
 async def start_game(game_id:str, request: StartGameRequest, session: AsyncSession = Depends(get_session)):
-    return await start_game_logic(game_id, request, session)
+    try:
+        return await start_game_logic(game_id, request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 4. Listar partidas
 @router.get("/list-games", response_model=list[GameStateResponse], status_code=status.HTTP_200_OK)
 async def list_games(session: AsyncSession = Depends(get_session)):
-    return await list_games_logic(session)
+    try:
+        return await list_games_logic(session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 5. Terminar turno
 @router.post("/end-turn", response_model=EndTurnResponse, status_code=status.HTTP_200_OK)
 async def end_turn(request: EndTurnRequest, session: AsyncSession = Depends(get_session)) -> EndTurnResponse:
-    return await end_turn_logic(request, session)
+    try:
+        return await end_turn_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 6. Ver mazo y descarte
 @router.get("/{game_id}/decks", response_model=DeckResponse, status_code=status.HTTP_200_OK)
@@ -72,30 +88,45 @@ async def get_deck_amounts(game_id: str, session: AsyncSession = Depends(get_ses
     """
     Devuelve la cantidad de cartas en el mazo regular y el descarte para el juego dado.
     """
-    return await cantidad_mazo_regular_y_descarte(game_id, session)
+    try:
+        return await cantidad_mazo_regular_y_descarte(game_id, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 7. Obtener información del turno
 @router.get("/{game_id}/turns", response_model=TurnInfoResponse, status_code=status.HTTP_200_OK)
 async def get_turn_info(game_id:str, session: AsyncSession = Depends(get_session)):
-    return await get_turn_info_logic(game_id, session)
+    try:
+        return await get_turn_info_logic(game_id, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 8. No ejecutar acción
 @router.post("/pass-action", response_model=PassActionResponse, status_code=status.HTTP_200_OK)
 async def pass_action(request: PassActionRequest, session: AsyncSession = Depends(get_session)):
-    return await pass_action_logic(request, session)
+    try:
+        return await pass_action_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 9. Consultar secretos repartidos
 @router.get("/{game_id}/secretos", status_code=status.HTTP_200_OK)
 async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session)):
-    result = await session.execute(select(Game).where(Game.id == game_id))
-    game = result.scalars().first()
-    if not game:
-        return {"error": "Partida no encontrada"}
-    return {"secretos_por_jugador": game.secretos_por_jugador}
+    try:
+        result = await session.execute(select(Game).where(Game.id == game_id))
+        game = result.scalars().first()
+        if not game:
+            raise GameError("Partida no encontrada", code=404)
+        return {"secretos_por_jugador": game.secretos_por_jugador}
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 @router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
 async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)):
-    return await finish_game_logic(game_id, session)
+    try:
+        return await finish_game_logic(game_id, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 # 10. Websocket
 @router.websocket("/ws/{game_id}")

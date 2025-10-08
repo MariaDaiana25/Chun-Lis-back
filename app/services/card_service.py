@@ -6,7 +6,7 @@ from app.models.hand_model import Hand
 from app.models.game_model import Game
 from app.models.player_model import Player
 
-from fastapi import HTTPException
+from app.services.exceptions import GameError  # Usar GameError en vez de HTTPException
 from app.schemas.card_schema import (DrawFromDeckRequest, DrawFromDeckResponse, 
                                      DrawCardRequest, DrawCardResponse)
 from app.utils.websockets_manager import manager
@@ -23,15 +23,15 @@ async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: As
     game = result_game.scalars().first()
     
     if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
+        raise GameError("Partida no encontrada", code=404)
     
     if not game.started:
-        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
+        raise GameError("La partida no ha comenzado", code=400)
 
     # Validar jugador
     player = await session.get(Player, request.player_id)
     if not player or player.game_id != game_id:
-        raise HTTPException(status_code=404, detail="Jugador no está en la partida")
+        raise GameError("Jugador no está en la partida", code=404)
     
     # Obtener la mano del jugador
     result_hand = await session.execute(
@@ -39,11 +39,11 @@ async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: As
     )
     hand = result_hand.scalars().first()
     if not hand:
-        raise HTTPException(status_code=404, detail="Mano no encontrada")
+        raise GameError("Mano no encontrada", code=404)
     
     # Validar que hay cartas en el mazo
     if not game.deck or len(game.deck) == 0:
-        raise HTTPException(status_code=400, detail="No hay cartas en el mazo")
+        raise GameError("No hay cartas en el mazo", code=400)
     
     # Antes de permitir robar
     if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
@@ -51,7 +51,7 @@ async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: As
     puede_levantar = game.cartas_por_levantar.get(str(player.id), 0)
     faltan_para_seis = 6 - len(hand.cards)
     if puede_levantar <= 0 or faltan_para_seis <= 0:
-        raise HTTPException(status_code=400, detail="No puedes levantar más cartas este turno")
+        raise GameError("No puedes levantar más cartas este turno", code=400)
     # Permitir solo levantar una carta por llamada
     added_card = game.deck.pop(0)
     hand.cards.append(added_card)
@@ -85,26 +85,26 @@ async def tomar_carta(request: DrawCardRequest, session: AsyncSession) -> DrawCa
     )
     game = result_game.scalars().first()
     if not game.started:
-        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
+        raise GameError("La partida no ha comenzado", code=400)
 
     player = await session.get(Player, request.player_id)
     if not player or player.game_id != request.game_id:
-        raise HTTPException(status_code=404, detail="Jugador no está en la partida")
+        raise GameError("Jugador no está en la partida", code=404)
     
     result_hand = await session.execute(
         select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id)
     )
     hand = result_hand.scalars().first()
     if not hand:
-        raise HTTPException(status_code=404, detail="Mano no encontrada")
+        raise GameError("Mano no encontrada", code=404)
     
     if not request.card_ids or len(request.card_ids) == 0:
-        raise HTTPException(status_code=400, detail="Debes tomar al menos una carta")
+        raise GameError("Debes tomar al menos una carta", code=400)
     if len(request.card_ids) > len(game.deck):
-        raise HTTPException(status_code=400, detail="Sin suficientes cartas en el mazo")
+        raise GameError("Sin suficientes cartas en el mazo", code=400)
 
     if not game.deck or (len(game.deck) == 0):
-        raise HTTPException(status_code=400, detail="No hay cartas en el mazo")
+        raise GameError("No hay cartas en el mazo", code=400)
     
     try:
         draw_cards_ = []
@@ -132,4 +132,4 @@ async def tomar_carta(request: DrawCardRequest, session: AsyncSession) -> DrawCa
         )
     except Exception as e:
         await session.rollback()
-        raise HTTPException(status_code=500, detail="Error al tomar cartas del mazo") from e
+        raise GameError("Error al tomar cartas del mazo", code=500) from e
