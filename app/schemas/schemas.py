@@ -103,9 +103,8 @@ class TurnInfoResponse(BaseModel):
 
 class PlaySetRequest(BaseModel):
     player_id: int
-    game_id: str
+    game_id: str | None = None
     card_ids: list[str]
-    # opcional: index de set objetivo para añadir cartas (si se implementa añadir a sets existentes)
     target_set_index: int | None = None
 
 

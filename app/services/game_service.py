@@ -493,6 +493,10 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
     target_idx = request.target_set_index
 
+    # Si el cliente envía un target_set_index pero no hay sets en mesa,
+    if target_idx is not None and (not hasattr(game, 'played_sets') or not game.played_sets):
+        target_idx = None
+
     try:
         # Crear nuevo set
         if target_idx is None:
@@ -510,8 +514,31 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
             if not hasattr(game, 'played_sets') or game.played_sets is None:
                 game.played_sets = []
             game.played_sets.append(set_entry)
-            await session.commit()
-            await session.refresh(hand)
+            # Reponer mano hasta 6 cartas
+            try:
+                await session.commit()
+                await session.refresh(hand)
+            except Exception:
+                await session.rollback()
+                raise
+
+            # Robar cartas del mazo para reponer la mano a 6
+            needed = 6 - len(hand.cards)
+            if needed > 0:
+                drawn = []
+                remaining = getattr(game, 'deck', []) or []
+                i = 0
+                while i < needed and remaining:
+                    drawn.append(remaining.pop(0))
+                    i += 1
+                hand.cards.extend(drawn)
+                game.deck = remaining
+                try:
+                    await session.commit()
+                    await session.refresh(hand)
+                except Exception:
+                    await session.rollback()
+                    raise
 
             await manager.broadcast(request.game_id, {
                 "event": "set_played",
@@ -527,9 +554,11 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
         # Añadir a set existente
         if not hasattr(game, 'played_sets') or not game.played_sets:
-            raise GameError("No hay sets en la mesa para añadir", code=400)
+            # Devolver snapshot para que el cliente pueda sincronizar su estado
+            raise GameError("No hay sets en la mesa para añadir", code=409, data={"played_sets": game.played_sets or []})
         if target_idx < 0 or target_idx >= len(game.played_sets):
-            raise GameError("Índice de set objetivo inválido", code=400)
+            # Índice desactualizado: incluir estado actual de played_sets
+            raise GameError("Índice de set objetivo inválido", code=409, data={"played_sets": game.played_sets})
 
         target_set = game.played_sets[target_idx]
         target_owner = target_set.get('player_id')
@@ -550,8 +579,30 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                 target_set['cards'].append(c)
 
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
-            await session.commit()
-            await session.refresh(hand)
+            # Reponer mano hasta 6 cartas
+            try:
+                await session.commit()
+                await session.refresh(hand)
+            except Exception:
+                await session.rollback()
+                raise
+
+            needed = 6 - len(hand.cards)
+            if needed > 0:
+                drawn = []
+                remaining = getattr(game, 'deck', []) or []
+                i = 0
+                while i < needed and remaining:
+                    drawn.append(remaining.pop(0))
+                    i += 1
+                hand.cards.extend(drawn)
+                game.deck = remaining
+                try:
+                    await session.commit()
+                    await session.refresh(hand)
+                except Exception:
+                    await session.rollback()
+                    raise
 
             await manager.broadcast(request.game_id, {
                 "event": "set_added_to",
