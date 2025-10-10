@@ -13,12 +13,15 @@ from app.schemas.schemas import (
     GameCreateResponse,
     TurnInfoResponse,
     PassActionRequest,
-    PassActionResponse
+    PassActionResponse,
+    GetDeckTopRequest,
+    GetDeckTopResponse
     )
 
 from app.schemas.deck_schema import DeckResponse
 
 from app.services.game_service import (
+    get_deck_top_cards_logic,
     join_game_logic,
     list_games_logic,
     start_game_logic,
@@ -163,3 +166,18 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
     finally:
         manager.disconnect(game_id, websocket)
         logging.info(f"Limpieza de WebSocket completada para {name}")
+
+@router.get("/get-deck-top", response_model=GetDeckTopResponse, status_code=status.HTTP_200_OK)
+async def get_deck_top_cards(request: GetDeckTopRequest, session: AsyncSession = Depends(get_session))->GetDeckTopResponse:
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    if (len(game.deck) <= 0):
+        raise GameError("La partida ya termino capo", code=400)
+    if not game.started:
+        raise GameError("La partida no ha comenzado", code=400)
+    if (request.player_id != game.turn_order[game.current_turn_index]):
+        raise GameError("No es tu turno", code=400)
+    try:
+        return await get_deck_top_cards_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))

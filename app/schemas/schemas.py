@@ -100,3 +100,10 @@ class TurnInfoResponse(BaseModel):
     current_turn_index: int
     total_players: int
 
+
+class GetDeckTopRequest(BaseModel):
+    player_id: int
+    game_id: str
+
+class GetDeckTopResponse(BaseModel):
+    top_cards: list[str]
