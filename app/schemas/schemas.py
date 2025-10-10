@@ -100,3 +100,18 @@ class TurnInfoResponse(BaseModel):
     current_turn_index: int
     total_players: int
 
+
+class PlaySetRequest(BaseModel):
+    player_id: int
+    game_id: str
+    card_ids: list[str]
+    # opcional: index de set objetivo para añadir cartas (si se implementa añadir a sets existentes)
+    target_set_index: int | None = None
+
+
+class PlaySetResponse(BaseModel):
+    success: bool
+    message: str
+    player_hand: list[str] | None = None
+    played_sets: list[dict] | None = None
+

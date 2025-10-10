@@ -34,6 +34,10 @@ class Game(Base):
     # Etapa del turno actual: "main_action", "discard_and_end_turn", etc.
     turn_phase = Column(String(30), default="main_action")
 
+    # Lista de sets jugados en la partida. Cada set puede tener estructura:
+    # {"player_id": int, "player_name": str, "cards": [str], "type": str, "created_at": "iso"}
+    played_sets = Column(MutableList.as_mutable(JSON), default=[])
+
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
     #Es una lista con todas las manos (cartas) que están en este juego.

@@ -13,7 +13,8 @@ from app.schemas.schemas import (
     GameCreateResponse,
     TurnInfoResponse,
     PassActionRequest,
-    PassActionResponse
+    PassActionResponse,
+    PlaySetRequest
     )
 
 from app.schemas.deck_schema import DeckResponse
@@ -29,6 +30,7 @@ from app.services.game_service import (
     finish_game_logic,
     pass_action_logic
     )
+from app.services.game_service import play_set_logic
 from app.services.exceptions import GameError
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
@@ -163,3 +165,21 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
     finally:
         manager.disconnect(game_id, websocket)
         logging.info(f"Limpieza de WebSocket completada para {name}")
+
+
+
+@router.post("/{game_id}/play/set", status_code=status.HTTP_200_OK)
+async def play_set(game_id: str, request: dict, session: AsyncSession = Depends(get_session)):
+    """Endpoint para que un jugador juegue un set de cartas.
+    Request body: {"player_id": int, "card_ids": [str]}
+    """
+    # Normalizar request a schema simple
+    try:
+        # crear objeto tipo PlaySetRequest dinámicamente
+        payload = {"game_id": game_id, **request}
+        psr = PlaySetRequest(**payload)
+        return await play_set_logic(psr, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
