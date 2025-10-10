@@ -62,20 +62,22 @@ async def test_take_last_discarded_cards_success():
         assert response.last_discarded_cards_id == ["carta_2","carta_1"]
     
 #----------------------------------------------------------------------------------------------    
-'''
+
 @pytest.mark.asyncio
-async def test_draw_card_game_not_started():
+async def test_take_last_discarded_game_not_started():
     #la partida no ha comenzado
 
     game_ = Game(id="game1", started=False, max_players=4, 
-                 deck=["carta_1", "carta_2", "carta_3"], draw_cards=[])
+                 discard_pile=[{"card": "carta_3", "player_id": 2, "timestamp": "2024-01-15T10:00:00"},
+            {"card": "carta_2", "player_id": 1, "timestamp": "2024-01-15T10:01:00"},
+            {"card": "carta_1", "player_id": 3, "timestamp": "2024-01-15T10:02:00"}])
+    
     game_.players = [Player(id=1,name="Fulano", birthdate="2000-01-01", game_id="game1")]
     hand_ = Hand(id=1, player_id=1, game_id="game1", cards=[])
 
-    request=DrawCardRequest(
+    request=LastDiscardedCardsRequest(
         player_id=1,
-        game_id="game1",
-        card_ids=["carta_1"]
+        game_id="game1"
     )
 
     mock_session = AsyncMock()
@@ -91,26 +93,28 @@ async def test_draw_card_game_not_started():
 
     with patch("app.services.hand_service.manager.broadcast", new_callable=AsyncMock):
         with pytest.raises(GameError) as e:
-            await tomar_carta(request, mock_session)
+            await take_last_discarded_logic(request, 2, mock_session)
 
     assert e.value.code == 400
     assert "no ha comenzado" in str(e.value).lower()
-    
+
 #----------------------------------------------------------------------------------------------    
 
 @pytest.mark.asyncio
-async def test_draw_card_player_not_in_game():
+async def test_take_last_discarded_player_not_found():
     #El jugador no está en la partida
 
-    game_ = Game(id="game1", started=True, max_players=4, 
-                 deck=["carta_1", "carta_2", "carta_3"], draw_cards=[])
+    game_ = Game(id="game1", started=False, max_players=4, 
+                 discard_pile=[{"card": "carta_3", "player_id": 2, "timestamp": "2024-01-15T10:00:00"},
+            {"card": "carta_2", "player_id": 1, "timestamp": "2024-01-15T10:01:00"},
+            {"card": "carta_1", "player_id": 3, "timestamp": "2024-01-15T10:02:00"}])
+    
     game_.players = []
     hand_ = Hand(id=1, player_id=1, game_id="game1", cards=[])
 
-    request=DrawCardRequest(
+    request=LastDiscardedCardsRequest(
         player_id=1,
-        game_id="game1",
-        card_ids=["carta_1"]
+        game_id="game1"
     )
 
     mock_session = AsyncMock()
@@ -126,26 +130,26 @@ async def test_draw_card_player_not_in_game():
     mock_session.get.return_value = None
 
     with pytest.raises(GameError) as e:
-        await tomar_carta(request, mock_session)
+        await take_last_discarded_logic(request, 2, mock_session)
 
     assert e.value.code == 404
     assert "jugador" in str(e.value).lower()
 
-
 #-------------------------------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_draw_card_hand_not_found():
-    #mano no encontrada
+async def test_take_last_discarded_not_discarded_cards():
+    #el mazo de descarte está vacío
 
     game_ = Game(id="game1", started=True, max_players=4, 
-                 deck=["carta_1", "carta_2", "carta_3"], draw_cards=[])
+                 discard_pile=[])
+    
     game_.players = [Player(id=1,name="Fulano", birthdate="2000-01-01", game_id="game1")]
+    hand_ = Hand(id=1, player_id=1, game_id="game1", cards=[])
 
-    request=DrawCardRequest(
+    request=LastDiscardedCardsRequest(
         player_id=1,
-        game_id="game1",
-        card_ids=["carta_1"]
+        game_id="game1"
     )
 
     mock_session = AsyncMock()
@@ -154,7 +158,7 @@ async def test_draw_card_hand_not_found():
     mock_result_game.scalars.return_value.first.return_value = game_
 
     mock_result_hand = MagicMock()
-    mock_result_hand.scalars.return_value.first.return_value = None
+    mock_result_hand.scalars.return_value.first.return_value = hand_
 
     mock_session.execute.side_effect = [mock_result_game, mock_result_hand]
 
@@ -164,26 +168,26 @@ async def test_draw_card_hand_not_found():
     mock_session.add = MagicMock()
 
     with pytest.raises(GameError) as e:
-        await tomar_carta(request, mock_session)
+        await take_last_discarded_logic(request, 2, mock_session)
 
     assert e.value.code == 404
-    assert "mano no encontrada" in str(e.value).lower()
+    assert "descarte" in str(e.value).lower()
 
 #-------------------------------------------------------------------------------------------------
-
 @pytest.mark.asyncio
-async def test_draw_card_take_at_least_one_card():
-    #no toma cartas, debe tomar al menos una
+async def test_take_last_discarded_cards_success():
+    #Ver últimas n cartas descartadas exitosamente 
 
     game_ = Game(id="game1", started=True, max_players=4, 
-                 deck=["carta_1", "carta_2", "carta_3"], draw_cards=[])
+                 discard_pile=[{"card": "carta_2", "player_id": 2, "timestamp": "2024-01-15T10:00:00"},
+            {"card": "carta_1", "player_id": 1, "timestamp": "2024-01-15T10:01:00"}])
+    
     game_.players = [Player(id=1,name="Fulano", birthdate="2000-01-01", game_id="game1")]
     hand_ = Hand(id=1, player_id=1, game_id="game1", cards=[])
 
-    request=DrawCardRequest(
+    request=LastDiscardedCardsRequest(
         player_id=1,
-        game_id="game1",
-        card_ids=[]
+        game_id="game1"
     )
 
     mock_session = AsyncMock()
@@ -191,95 +195,18 @@ async def test_draw_card_take_at_least_one_card():
     mock_result_game = MagicMock()
     mock_result_game.scalars.return_value.first.return_value = game_
 
-    mock_result_hand = MagicMock()
-    mock_result_hand.scalars.return_value.first.return_value = hand_
 
-    mock_session.execute.side_effect = [mock_result_game, mock_result_hand]
+    mock_session.execute.side_effect = [mock_result_game]
 
     mock_session.get.return_value = game_.players[0]
 
     mock_session.commit = AsyncMock()
     mock_session.add = MagicMock()
 
-    with pytest.raises(GameError) as e:
-        await tomar_carta(request, mock_session)
+    with patch("app.services.hand_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
 
-    assert e.value.code == 400
-    assert "tomar" in str(e.value).lower()
+        response = await take_last_discarded_logic(request, 3, mock_session)
 
-#-------------------------------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_draw_card_not_enought_cards():
-    #sin suficientes cartas
-
-    game_ = Game(id="game1", started=True, max_players=4, 
-                 deck=["carta_1"], draw_cards=[])
-    game_.players = [Player(id=1,name="Fulano", birthdate="2000-01-01", game_id="game1")]
-    hand_ = Hand(id=1, player_id=1, game_id="game1", cards=[])
-
-    request=DrawCardRequest(
-        player_id=1,
-        game_id="game1",
-        card_ids=["carta_1", "carta_2"]
-    )
-
-    mock_session = AsyncMock()
-
-    mock_result_game = MagicMock()
-    mock_result_game.scalars.return_value.first.return_value = game_
-
-    mock_result_hand = MagicMock()
-    mock_result_hand.scalars.return_value.first.return_value = hand_
-
-    mock_session.execute.side_effect = [mock_result_game, mock_result_hand]
-
-    mock_session.get.return_value = game_.players[0]
-
-    mock_session.commit = AsyncMock()
-    mock_session.add = MagicMock()
-
-    with pytest.raises(GameError) as e:
-        await tomar_carta(request, mock_session)
-
-    assert e.value.code == 400
-    assert "suficientes" in str(e.value).lower()
-
-#-------------------------------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_draw_card_empty_deck():
-    #el mazo está vacío
-
-    game_ = Game(id="game1", started=True, max_players=4, 
-                 deck=[], draw_cards=[])
-    game_.players = [Player(id=1,name="Fulano", birthdate="2000-01-01", game_id="game1")]
-    hand_ = Hand(id=1, player_id=1, game_id="game1", cards=[])
-
-    request=DrawCardRequest(
-        player_id=1,
-        game_id="game1",
-        card_ids=["carta_1"]
-    )
-
-    mock_session = AsyncMock()
-
-    mock_result_game = MagicMock()
-    mock_result_game.scalars.return_value.first.return_value = game_
-
-    mock_result_hand = MagicMock()
-    mock_result_hand.scalars.return_value.first.return_value = hand_
-
-    mock_session.execute.side_effect = [mock_result_game, mock_result_hand]
-
-    mock_session.get.return_value = game_.players[0]
-
-    mock_session.commit = AsyncMock()
-    mock_session.add = MagicMock()
-
-    with pytest.raises(GameError) as e:
-        await tomar_carta(request, mock_session)
-
-    assert e.value.code == 400
-    assert "sin suficientes cartas en el mazo" in str(e.value).lower()
-    '''
+        assert response.player_id == 1
+        assert response.game_id == "game1"
+        assert response.last_discarded_cards_id == ["carta_2","carta_1"]
