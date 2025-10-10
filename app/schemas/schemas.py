@@ -99,4 +99,3 @@ class TurnInfoResponse(BaseModel):
     turn_order: list[str]        # lista de nombres en el orden de los turnos
     current_turn_index: int
     total_players: int
-
