@@ -21,3 +21,12 @@ class DrawFromDeckResponse(BaseModel):
     player_hand: list[str]
     added_card: str
     remaining_deck: int
+
+class LastDiscardedCardsRequest(BaseModel): 
+    player_id: int 
+    game_id: str 
+        
+class LastDiscardedCardsResponse(BaseModel): 
+    player_id: int 
+    game_id: str 
+    last_discarded_cards_id: list[str]

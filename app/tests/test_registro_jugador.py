@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.services.player_service import register_player
 from app.schemas.schemas import PlayerCreate
+from app.services.exceptions import GameError
 
 from app.main import app
 from app.db.database import engine, Base
@@ -45,7 +46,7 @@ async def test_register_player_service_duplicate_name():
     mock_session.execute = AsyncMock(return_value=mock_result)
 
     player_data = PlayerCreate(name="Guile", birthdate="1985-06-01", avatar="https://example.com/guile.png")
-    with pytest.raises(Exception) as exc:
+    with pytest.raises(GameError) as exc:
         await register_player(player_data, mock_session)
     assert "Nombre ya registrado" in str(exc.value)
 
