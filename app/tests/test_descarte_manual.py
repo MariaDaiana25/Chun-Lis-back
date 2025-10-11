@@ -11,13 +11,13 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+from fastapi import HTTPException
 
 from app.schemas.schemas import DiscardCardRequest, DiscardCardResponse
 from app.services.hand_service import descarte_carta
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
-from app.services.exceptions import GameError
 
 
 #Clases Mock
@@ -102,10 +102,10 @@ async def test_descarte_carta_jugador_no_encontrado():
     mock_session.get.return_value = None  # Player not found
     mock_session.execute = AsyncMock(return_value=mock_game_result)
 
-    with pytest.raises(GameError) as exc:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    assert exc.value.code == 404
-    assert exc.value.args[0] == "Jugador no está en la partida"
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Jugador no está en la partida"
 
 
 @pytest.mark.asyncio
@@ -128,10 +128,10 @@ async def test_descarte_carta_jugador_no_en_partida():
     mock_session.get.return_value = player1
     mock_session.execute = AsyncMock(return_value=mock_game_result)
 
-    with pytest.raises(GameError) as exc:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    assert exc.value.code == 404
-    assert exc.value.args[0] == "Jugador no está en la partida"
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Jugador no está en la partida"
 
 
 @pytest.mark.asyncio
@@ -156,10 +156,10 @@ async def test_descarte_carta_mano_no_encontrada():
     mock_hand_result.scalars.return_value.first.return_value = None  # Hand not found
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
 
-    with pytest.raises(GameError) as exc:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    assert exc.value.code == 404
-    assert exc.value.args[0] == "Mano no encontrada"
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Mano no encontrada"
 
 
 @pytest.mark.asyncio
@@ -186,10 +186,10 @@ async def test_descarte_carta_lista_vacia():
     mock_hand_result.scalars.return_value.first.return_value = hand1
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
 
-    with pytest.raises(GameError) as exc:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    assert exc.value.code == 400
-    assert exc.value.args[0] == "Debes descartar al menos una carta"
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "Debes descartar al menos una carta"
 
 
 @pytest.mark.asyncio
@@ -216,10 +216,10 @@ async def test_descarte_carta_carta_vacia():
     mock_hand_result.scalars.return_value.first.return_value = hand1
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
 
-    with pytest.raises(GameError) as exc:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    assert exc.value.code == 400
-    assert exc.value.args[0] == "La carta no existe"
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "La carta no existe"
 
 
 @pytest.mark.asyncio
@@ -246,10 +246,41 @@ async def test_descarte_carta_no_poseida():
     mock_hand_result.scalars.return_value.first.return_value = hand1
     mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
 
-    with pytest.raises(GameError) as exc:
+    with pytest.raises(HTTPException) as exc:
         await descarte_carta(request, mock_session)
-    assert exc.value.code == 400
-    assert exc.value.args[0] == "No posees la carta"
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "No posees la carta"
+
+
+@pytest.mark.asyncio
+async def test_descarte_carta_duplicada():
+    """Test que verifica el manejo cuando hay cartas duplicadas en la lista de descarte"""
+
+    player1 = MockPlayer(id=1, name="Pepe", birthdate="2000-01-01", avatar=None, game_id="game123")
+    game1 = MockGame(id="game123", started=True, max_players=4, 
+                    turn_order=["Pepe", "Juan", "Maria"], current_turn_index=0, discard_pile=[])
+    hand1 = MockHand(id=1, player_id=1, game_id="game123", 
+                    cards=["card1", "card2", "card3"])
+
+    request = DiscardCardRequest(player_id=player1.id, game_id=game1.id, 
+                               card_ids=["card1", "card1"])  # card1 duplicada
+
+    mock_session = AsyncMock()
+    
+    mock_game_result = MagicMock()
+    mock_game_result.scalars.return_value.first.return_value = game1
+    
+    mock_session.get.return_value = player1
+    
+    mock_hand_result = MagicMock()
+    mock_hand_result.scalars.return_value.first.return_value = hand1
+    mock_session.execute.side_effect = [mock_game_result, mock_hand_result]
+
+    with pytest.raises(HTTPException) as exc:
+        await descarte_carta(request, mock_session)
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "No puedes descartar la misma carta varias veces"
+
 
 @pytest.mark.asyncio
 async def test_descarte_carta_una_sola():
@@ -315,7 +346,7 @@ async def test_descarte_carta_error_database():
     mock_session.rollback = AsyncMock()
 
     with patch("app.services.hand_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
-        with pytest.raises(GameError) as exc:
+        with pytest.raises(HTTPException) as exc:
             await descarte_carta(request, mock_session)
-        assert exc.value.code == 500
-        assert "Error al descartar cartas" in str(exc.value)
+        assert exc.value.status_code == 500
+        assert "Error al descartar cartas" in exc.value.detail

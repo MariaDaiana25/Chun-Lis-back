@@ -1,6 +1,6 @@
 # pylint: disable=missing-function-docstring
 
-from fastapi import APIRouter, status, Depends, HTTPException
+from fastapi import APIRouter, status, Depends, Request, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_session
@@ -9,7 +9,6 @@ from app.services.hand_service import (
     descarte_carta,
     descarte_carta_obligatorio,
 )
-from app.services.exceptions import GameError  # Importa tu excepción de negocio
 from app.schemas.schemas import (
     DiscardCardRequest,
     DiscardCardResponse,
@@ -17,6 +16,7 @@ from app.schemas.schemas import (
     DiscardCardObligatedResponse
 )
 from app.schemas.hand_schema import HandResponse
+from app.utils.websockets_manager import manager
 
 # Define el router
 router = APIRouter()
@@ -25,25 +25,16 @@ router = APIRouter()
 @router.get("/{game_id}/players/{player_id}/cards", response_model=HandResponse)
 async def obtener_mano_endpoint(game_id: str, player_id: int,
                                 session: AsyncSession = Depends(get_session)):
-    try:
-        cards = await obtener_mano_simple(session, game_id, player_id)
-        return HandResponse(player_id=player_id, cards=cards)
-    except GameError as e:
-        raise HTTPException(status_code=e.code, detail=str(e)) from e
+    cards = await obtener_mano_simple(session, game_id, player_id)
+    return HandResponse(player_id=player_id, cards=cards)
 
 # Ruta: Descarte normal
 @router.post("/discard-card", response_model=DiscardCardResponse, status_code=status.HTTP_200_OK)
 async def discard_card(request: DiscardCardRequest, session: AsyncSession = Depends(get_session)):
-    try:
-        return await descarte_carta(request, session)
-    except GameError as e:
-        raise HTTPException(status_code=e.code, detail=str(e))
+    return await descarte_carta(request, session)
 
 
 # Ruta: Descarte Obligatorio
 @router.post("/discard-card-obligated", response_model=DiscardCardObligatedResponse, status_code=status.HTTP_200_OK)
 async def discard_card_obligated(request: DiscardCardObligatedRequest, session: AsyncSession = Depends(get_session)):
-    try:
-        return await descarte_carta_obligatorio(request, session)
-    except GameError as e:
-        raise HTTPException(status_code=e.code, detail=str(e))
+    return await descarte_carta_obligatorio(request, session)
