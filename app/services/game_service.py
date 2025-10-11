@@ -14,7 +14,9 @@ from app.schemas.schemas import (
     GameCreateResponse,
     TurnInfoResponse,
     PassActionRequest,
-    PassActionResponse)
+    PassActionResponse,
+    GetDeckTopRequest,
+    GetDeckTopResponse)
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -526,3 +528,14 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
         game.finished = True
         await session.commit()
         return {"winner": asesino_nombre, "reason": "The Murderer Escapes!"}
+    
+
+
+async def get_deck_top_cards_logic(request: GetDeckTopRequest, session: AsyncSession)->GetDeckTopResponse:
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    if (len(game.deck) > 3):
+        top_cards = list(game.deck)[:3]
+    else:
+        top_cards = list(game.deck)[:len(game.deck)]
+    return GetDeckTopResponse(top_cards=top_cards)

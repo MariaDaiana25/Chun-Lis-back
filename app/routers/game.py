@@ -13,12 +13,15 @@ from app.schemas.schemas import (
     GameCreateResponse,
     TurnInfoResponse,
     PassActionRequest,
-    PassActionResponse
+    PassActionResponse,
+    GetDeckTopRequest,
+    GetDeckTopResponse
     )
 
 from app.schemas.deck_schema import DeckResponse
 
 from app.services.game_service import (
+    get_deck_top_cards_logic,
     join_game_logic,
     list_games_logic,
     start_game_logic,
@@ -111,3 +114,31 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
             await websocket.receive_text() #mantiene la conexión abierta
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
+        logging.info(f"Limpieza de WebSocket completada para {name}")
+
+@router.get("/get-deck-top", response_model=GetDeckTopResponse, status_code=status.HTTP_200_OK)
+async def get_deck_top_cards(
+    game_id: str, 
+    player_id: int = Query(..., description="ID del jugador"),
+    session: AsyncSession = Depends(get_session)
+) -> GetDeckTopResponse:
+    """
+    Obtener las 3 cartas del tope del mazo (solo visual, sin interactuar)
+    Se mantienen fijas desde que inicia la partida
+    """
+    result = await session.execute(select(Game).where(Game.id == game_id))
+    game = result.scalars().first()
+    
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if not game.started:
+        raise GameError("La partida no ha comenzado", code=400)
+    
+
+    player = await session.get(Player, player_id)
+    if not player or player.game_id != game_id:
+        raise GameError("Jugador no está en la partida", code=404)
+    try:
+        return await get_deck_top_cards_logic(GetDeckTopRequest(player_id=player_id, game_id=game_id), session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
