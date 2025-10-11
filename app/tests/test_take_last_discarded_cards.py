@@ -175,7 +175,7 @@ async def test_take_last_discarded_not_discarded_cards():
 
 #-------------------------------------------------------------------------------------------------
 @pytest.mark.asyncio
-async def test_take_last_discarded_cards_success():
+async def test_take_last_discarded_cards_less_than_requested():
     #Ver últimas n cartas descartadas exitosamente 
 
     game_ = Game(id="game1", started=True, max_players=4, 
