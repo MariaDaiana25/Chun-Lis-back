@@ -61,11 +61,3 @@ app.include_router(hand.router, prefix="/game", tags=["Hands"])
 
 app.include_router(card.router, prefix="/game", tags=["Cards"])
 
-@app.get("/health")
-async def health():
-    return {"status": "ok", "message": "Servidor funcionando correctamente"}
-
-@app.get("/ws-info")
-async def websocket_info():
-    return {"message": "WebSocket endpoint: /game/ws/{game_id}?name={player_name}"}
-
