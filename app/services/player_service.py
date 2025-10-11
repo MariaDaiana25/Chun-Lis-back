@@ -1,14 +1,14 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+from fastapi import HTTPException
 from app.models.player_model import Player
 from app.schemas.schemas import PlayerCreate, PlayerResponse
-from app.services.exceptions import GameError  # Importa tu excepción de negocio
 
 async def register_player(player: PlayerCreate, session: AsyncSession) -> PlayerResponse:
     # Check if name already exists
     result = await session.execute(select(Player).where(Player.name == player.name))
     if result.scalars().first():
-        raise GameError("Nombre ya registrado", code=400)
+        raise HTTPException(status_code=400, detail="Nombre ya registrado")
 
     new_player = Player(
         name=player.name,
@@ -23,7 +23,7 @@ async def register_player(player: PlayerCreate, session: AsyncSession) -> Player
     print(f"DEBUG: Player creado con ID: {new_player.id}")
     
     if new_player.id is None:
-        raise GameError("Error: no se pudo asignar ID al jugador", code=500)
+        raise HTTPException(status_code=500, detail="Error: no se pudo asignar ID al jugador")
     
     return PlayerResponse(
         id=new_player.id,
