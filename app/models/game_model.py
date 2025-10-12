@@ -28,6 +28,7 @@ class Game(Base):
     deck = Column(MutableList.as_mutable(JSON), default=[])
     secretos_por_jugador = Column(MutableDict.as_mutable(JSON), default=dict)
     ultima_carta_visible = Column(String(100), nullable=True)  # Para guardar la última carta visible del mazo principal.
+    draft_deck = Column(MutableList.as_mutable(JSON), default=[])  #MAS VALE QUE ANDE AHORA GIT
 
     # Etapa del turno actual: "main_action", "discard_and_end_turn", etc.
     turn_phase = Column(String(30), default="main_action")

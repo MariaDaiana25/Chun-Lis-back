@@ -534,8 +534,8 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
 async def get_deck_top_cards_logic(request: GetDeckTopRequest, session: AsyncSession)->GetDeckTopResponse:
     result = await session.execute(select(Game).where(Game.id == request.game_id))
     game = result.scalars().first()
-    if (len(game.deck) > 3):
-        top_cards = list(game.deck)[:3]
+    if (len(game.draft_deck) > 3):
+        top_cards = list(game.draft_deck)[:3]
     else:
-        top_cards = list(game.deck)[:len(game.deck)]
+        top_cards = list(game.draft_deck)[:len(game.draft_deck)]
     return GetDeckTopResponse(top_cards=top_cards)
