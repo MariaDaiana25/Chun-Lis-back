@@ -649,3 +649,24 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
         await session.rollback()
         raise GameError("Error al procesar jugada de set", code=500) from exc
 
+
+async def get_played_sets_logic(game_id: str, session: AsyncSession) -> dict:
+    result = await session.execute(select(Game).where(Game.id == game_id))
+    game = result.scalars().first()
+    
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    
+    played_sets = []
+    
+    try: 
+        played_sets = game.played_sets
+        
+        return {
+            "game_id": game_id,
+            "played_sets": played_sets
+        }
+        
+    except Exception as e:
+        await session.rollback()
+        raise GameError("No se pudo recolectar el historial de sets jugados", code=500) from e

@@ -28,7 +28,8 @@ from app.services.game_service import (
     cantidad_mazo_regular_y_descarte,
     get_turn_info_logic,
     finish_game_logic,
-    pass_action_logic
+    pass_action_logic,
+    get_played_sets_logic
     )
 from app.services.game_service import play_set_logic
 from app.services.exceptions import GameError
@@ -187,3 +188,12 @@ async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession 
         raise HTTPException(status_code=e.code, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    
+    
+@router.get("/{game_id}/sets", status_code=status.HTTP_200_OK)
+async def get_played_sets(game_id: str, session: AsyncSession = Depends(get_session)):
+    try:
+        return await get_played_sets_logic(game_id, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+    
