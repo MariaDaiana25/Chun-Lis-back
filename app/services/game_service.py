@@ -15,7 +15,9 @@ from app.schemas.schemas import (
     PassActionRequest,
     PassActionResponse,
     PlaySetRequest,
-    PlaySetResponse)
+    PlaySetResponse,
+    StealSetRequest,
+    StealSetResponse)
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -648,4 +650,78 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
     except Exception as exc:
         await session.rollback()
         raise GameError("Error al procesar jugada de set", code=500) from exc
+
+
+async def steal_set_logic(game_id: str, request: StealSetRequest, session: AsyncSession) -> StealSetResponse:
+    """
+    Permite a un jugador robar un set jugado por otro jugador, validando reglas y actualizando el estado de la partida.
+    """
+    # 1. Cargar partida y validaciones básicas
+    result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == game_id))
+    game = result.scalars().first()
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if not game.started:
+        raise GameError("La partida no ha comenzado", code=400)
+
+    # 2. Validar jugador que roba
+    player = await session.get(Player, request.player_id)
+    if not player or player.game_id != game_id:
+        raise GameError("Jugador no está en la partida", code=404)
+
+    # 3. Validar jugador objetivo
+    target_player = await session.get(Player, request.target_player_id)
+    if not target_player or target_player.game_id != game_id:
+        raise GameError("Jugador objetivo no está en la partida", code=404)
+    if player.id == target_player.id:
+        raise GameError("No puedes robarte a ti mismo", code=400)
+
+    # 4. Validar existencia de sets jugados
+    if not hasattr(game, 'played_sets') or not game.played_sets:
+        raise GameError("No hay sets jugados en la partida", code=409)
+    if request.set_index < 0 or request.set_index >= len(game.played_sets):
+        raise GameError("Índice de set inválido", code=409, data={"played_sets": game.played_sets})
+
+    target_set = game.played_sets[request.set_index]
+    if target_set.get('player_id') != target_player.id:
+        raise GameError("El set no pertenece al jugador objetivo", code=400)
+
+    # 5. Validar reglas específicas para robar (falta revisar las reglas del juego si hay algo especifico)
+    # Por ejemplo: ¿el jugador que roba debe cumplir alguna condición?
+
+    # 6. Pasarle el set al jugador que roba
+    target_set['player_id'] = player.id
+    target_set['player_name'] = player.name
+    target_set['stolen_from'] = target_player.id
+    target_set['stolen_at'] = datetime.utcnow().isoformat() + "Z"
+
+    try:
+        await session.commit()
+
+    except Exception:
+        await session.rollback()
+        raise GameError("Error al robar el set", code=500)
+
+        # 7. Obtener mano actualizada del jugador
+    result_hand = await session.execute(select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id))
+    hand = result_hand.scalars().first()
+    player_hand = hand.cards if hand else []
+
+
+    await manager.broadcast(game_id, {
+        "event": "set_stolen",
+        "game_id": game_id,
+        "player_id": player.id,
+        "player_name": player.name,
+        "target_player_id": target_player.id,
+        "set_index": request.set_index,
+        "action": "set_stolen"
+    })
+
+    return StealSetResponse(
+        success=True,
+        message="Set robado correctamente",
+        played_sets=game.played_sets,
+        player_hand=player_hand
+    )
 
