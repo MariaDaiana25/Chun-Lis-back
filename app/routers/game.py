@@ -13,7 +13,10 @@ from app.schemas.schemas import (
     GameCreateResponse,
     TurnInfoResponse,
     PassActionRequest,
-    PassActionResponse
+    PassActionResponse,
+    PlaySetRequest,
+    StealSetRequest,
+    StealSetResponse
     )
 
 from app.schemas.deck_schema import DeckResponse
@@ -27,8 +30,12 @@ from app.services.game_service import (
     cantidad_mazo_regular_y_descarte,
     get_turn_info_logic,
     finish_game_logic,
-    pass_action_logic
+    pass_action_logic,
+    steal_set_logic
     )
+from app.services.game_service import play_set_logic
+from app.services.exceptions import GameError
+from fastapi.responses import JSONResponse
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
 from app.models.game_model import Game
@@ -92,11 +99,50 @@ async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session
         return {"error": "Partida no encontrada"}
     return {"secretos_por_jugador": game.secretos_por_jugador}
 
+# 10. Finalizar Juego
 @router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
 async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)):
     return await finish_game_logic(game_id, session)
 
-# 10. Websocket
+# 11. Jugar set
+@router.post("/{game_id}/play/set", status_code=status.HTTP_200_OK)
+async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession = Depends(get_session)):
+    """Jugar un set de cartas."""
+    try:
+        request.game_id = game_id
+        return await play_set_logic(request, session)
+    except GameError as e:
+       
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# 12. Robar Set
+@router.post("/{game_id}/sets/steal", response_model=StealSetResponse, status_code=status.HTTP_200_OK)
+async def steal_set(game_id: str, request: StealSetRequest, session: AsyncSession = Depends(get_session)):
+    """Permite a un jugador robar un set jugado por otro jugador."""
+    try:
+        return await steal_set_logic(game_id, request, session)
+    except GameError as e:
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# 13. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
     import logging
@@ -111,3 +157,5 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
             await websocket.receive_text() #mantiene la conexión abierta
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
+        logging.info(f"Limpieza de WebSocket completada para {name}")
+

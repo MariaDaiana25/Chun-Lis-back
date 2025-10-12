@@ -100,3 +100,29 @@ class TurnInfoResponse(BaseModel):
     current_turn_index: int
     total_players: int
 
+
+class PlaySetRequest(BaseModel):
+    player_id: int
+    game_id: str | None = None
+    card_ids: list[str]
+    target_set_index: int | None = None
+
+
+class PlaySetResponse(BaseModel):
+    success: bool
+    message: str
+    player_hand: list[str] | None = None
+    played_sets: list[dict] | None = None
+
+
+class StealSetRequest(BaseModel):
+    player_id: int  # ID del jugador que roba
+    target_player_id: int  # ID del jugador al que se le roba
+    set_index: int  # Índice del set a robar (en game.played_sets)
+
+class StealSetResponse(BaseModel):
+    success: bool
+    message: str
+    played_sets: list[dict] | None = None
+    player_hand: list[str] | None = None
+
