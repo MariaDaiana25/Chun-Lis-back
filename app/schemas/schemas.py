@@ -107,3 +107,16 @@ class GetDeckTopRequest(BaseModel):
 
 class GetDeckTopResponse(BaseModel):
     top_cards: list[str]
+    
+class PlaySetRequest(BaseModel):
+    player_id: int
+    game_id: str | None = None
+    card_ids: list[str]
+    target_set_index: int | None = None
+
+
+class PlaySetResponse(BaseModel):
+    success: bool
+    message: str
+    player_hand: list[str] | None = None
+    played_sets: list[dict] | None = None
