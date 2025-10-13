@@ -236,13 +236,28 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         secretos_por_jugador = {}
         mazo_secretos_copia = mazo_secretos.copy()
         for player in jugadores:
-            secretos = []
-            i = 0
-            while i < CARTAS_SECRETOS and mazo_secretos_copia:
-                carta = mazo_secretos_copia.pop(0)
-                secretos.append(carta)
-                i += 1
-            secretos_por_jugador[player.id] = secretos
+                secretos = []
+                i = 0
+                while i < CARTAS_SECRETOS and mazo_secretos_copia:
+                    carta = mazo_secretos_copia.pop(0)
+                    secretos.append(carta)
+                    i += 1
+                secretos_por_jugador[player.id] = secretos
+
+        # Verificar y asignar asesino si no fue entregado
+        asesino_entregado = False
+        for secretos in secretos_por_jugador.values():
+            if "You're the Murderer!!" in secretos:
+                asesino_entregado = True
+                break
+        if not asesino_entregado:
+            # Buscar jugador con menos secretos especiales y asignar asesino
+            jugador_objetivo = min(secretos_por_jugador, key=lambda k: sum(1 for s in secretos_por_jugador[k] if s != "Secret"))
+            # Reemplazar una carta "Secret" por el asesino
+            for idx, carta in enumerate(secretos_por_jugador[jugador_objetivo]):
+                if carta == "Secret":
+                    secretos_por_jugador[jugador_objetivo][idx] = "You're the Murderer!!"
+                    break
 
         # Repartir cartas iniciales desde el mazo principal
         mazo_principal_copia = [c for c in mazo_principal if c != "Murderer Escapes!"]
