@@ -116,13 +116,19 @@ async def pass_action(request: PassActionRequest, session: AsyncSession = Depend
         raise HTTPException(status_code=e.code, detail=str(e))
 
 # 9. Consultar secretos repartidos
+
+# 9. Consultar secreto de un jugador
 @router.get("/{game_id}/secretos", status_code=status.HTTP_200_OK)
-async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session)):
+async def get_secretos(game_id: str, player_id: int = Query(..., description="ID del jugador"), session: AsyncSession = Depends(get_session)):
     result = await session.execute(select(Game).where(Game.id == game_id))
     game = result.scalars().first()
     if not game:
         return {"error": "Partida no encontrada"}
-    return {"secretos_por_jugador": game.secretos_por_jugador}
+    secretos = game.secretos_por_jugador
+    secrets = secretos.get(str(player_id)) if secretos else None
+    if secrets is None:
+        return {"error": "Secreto no encontrado para el jugador"}
+    return {"secrets": secrets}
 
 # 10. Finalizar Partida
 @router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
