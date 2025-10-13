@@ -511,20 +511,46 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
         raise GameError("Partida no encontrada", code=404)
 
     # 2. Verificar si el mazo está vacío
+    if len(game.deck) != 0:
+        raise GameError("La partida no puede finalizar porque el mazo aún tiene cartas.", code=400)
     if len(game.deck) == 0:
-        print("DEBUG deck:", game.deck)
-        print("DEBUG discard_pile:", game.discard_pile)
-        print("DEBUG secretos_por_jugador:", game.secretos_por_jugador)
-        # Por reglas, la carta visible al vaciar el mazo es siempre 'Murderer Escapes!'
+
+        # Determinar ganador según las reglas del juego
         asesino_nombre = None
         for player_id, secretos in game.secretos_por_jugador.items():
             if "You're the Murderer!!" in secretos:
                 asesino = await session.get(Player, player_id)
                 asesino_nombre = asesino.name if asesino else None
                 break
-        game.finished = True
+
+
+
+        # Desvincular jugadores de la partida
+        result_players = await session.execute(select(Player).where(Player.game_id == game_id))
+        players = result_players.scalars().all()
+        for player in players:
+            player.game_id = None
+
+
+        # Eliminar manos asociadas a la partida
+        result_hands = await session.execute(select(Hand).where(Hand.game_id == game_id))
+        hands = result_hands.scalars().all()
+        for hand in hands:
+            await session.delete(hand)
+
+        # Se asegura que los cambios se reflejen antes de eliminar la partida
+        await session.flush()
+
+        # Eliminar la partida de la base de datos
+        await session.delete(game)
         await session.commit()
-        return {"winner": asesino_nombre, "reason": "The Murderer Escapes!"}
+
+        return {
+            "success": True,
+            "winner": asesino_nombre,
+            "reason": "The Murderer Escapes!",
+            "message": f"Partida finalizada. Ganador: {asesino_nombre if asesino_nombre else 'Desconocido'}"
+        }
     
 
 
@@ -535,8 +561,6 @@ async def get_deck_top_cards_logic(request: GetDeckTopRequest, session: AsyncSes
         top_cards = list(game.draft_deck)[:3]
     else:
         top_cards = list(game.draft_deck)[:len(game.draft_deck)]
-    return GetDeckTopResponse(top_cards=top_cards)
-        top_cards = list(game.deck)[:len(game.deck)]
     return GetDeckTopResponse(top_cards=top_cards)
 
 
