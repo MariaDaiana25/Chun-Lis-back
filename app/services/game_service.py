@@ -271,6 +271,10 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                 cartas_a_repartir.append(carta)
                 i += 1
             manos_por_jugador[player.id] = cartas_a_repartir
+        
+        #Iniciar mazo draft
+        for i in range(3):
+            game.draft_deck.append(game.deck.pop(0))
 
         # Esto es para asegurar que 'Murderer Escapes!' esté al final del mazo principal
         cartas_repartidas = [carta for mano in manos_por_jugador.values() for carta in mano]
@@ -535,8 +539,6 @@ async def get_deck_top_cards_logic(request: GetDeckTopRequest, session: AsyncSes
         top_cards = list(game.draft_deck)[:3]
     else:
         top_cards = list(game.draft_deck)[:len(game.draft_deck)]
-    return GetDeckTopResponse(top_cards=top_cards)
-        top_cards = list(game.deck)[:len(game.deck)]
     return GetDeckTopResponse(top_cards=top_cards)
 
 

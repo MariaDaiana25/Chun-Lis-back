@@ -41,57 +41,51 @@ def make_request(game_id: str, player_id: int) -> MagicMock:
 @pytest.mark.asyncio
 async def test_get_deck_top_cards_logic_3_cards_remaning():
     deck_init = ["Card1", "Card2", "Card3"]
-    card1 = "Card1"
-    card2 = "Card2"
-    card3 = "Card3"
 
-    game = Game(id="game1", deck=deck_init, started=True, current_turn_index=0, turn_order=[1])
+    game = Game(id="game1", deck=deck_init, draft_deck=deck_init, started=True, current_turn_index=0, turn_order=[1])
     player = Player(id=1, name="Player1")
     request = make_request("game1", 1)
     session = make_session_for_game_and_player(game, player)
 
     response = await get_deck_top_cards_logic(request, session)
     assert response.top_cards == ["Card1", "Card2", "Card3"]
-    assert len(game.deck) == 3
+    assert len(game.draft_deck) == 3
 
 
 @pytest.mark.asyncio
 async def test_get_deck_top_cards_logic_2_cards_remaning():
     deck_init = ["Card1", "Card2"]
-    card1 = "Card1"
-    card2 = "Card2"
 
-    game = Game(id="game1", deck=deck_init, started=True, current_turn_index=0, turn_order=[1])
+    game = Game(id="game1", deck=deck_init, draft_deck=deck_init, started=True, current_turn_index=0, turn_order=[1])
     player = Player(id=1, name="Player1")
     request = make_request("game1", 1)
     session = make_session_for_game_and_player(game, player)
 
     response = await get_deck_top_cards_logic(request, session)
     assert response.top_cards == ["Card1", "Card2"]
-    assert len(game.deck) == 2
+    assert len(game.draft_deck) == 2
 
 @pytest.mark.asyncio
 async def test_get_deck_top_cards_logic_1_cards_remaning():
     deck_init = ["Card1"]
-    card1 = "Card1"
 
-    game = Game(id="game1", deck=deck_init, started=True, current_turn_index=0, turn_order=[1])
+    game = Game(id="game1", deck=deck_init, draft_deck=deck_init, started=True, current_turn_index=0, turn_order=[1])
     player = Player(id=1, name="Player1")
     request = make_request("game1", 1)
     session = make_session_for_game_and_player(game, player)
 
     response = await get_deck_top_cards_logic(request, session)
     assert response.top_cards == ["Card1"]
-    assert len(game.deck) == 1
+    assert len(game.draft_deck) == 1
 
 @pytest.mark.asyncio
 async def test_get_deck_top_cards_logic_0_cards_remaning():
     deck_init = []
-    game = Game(id="game1", deck=deck_init, started=True, current_turn_index=0, turn_order=[1])
+    game = Game(id="game1", deck=deck_init, draft_deck=deck_init, started=True, current_turn_index=0, turn_order=[1])
     player = Player(id=1, name="Player1")
     request = make_request("game1", 1)
     session = make_session_for_game_and_player(game, player)
 
     response = await get_deck_top_cards_logic(request, session)
     assert response.top_cards == []
-    assert len(game.deck) == 0
+    assert len(game.draft_deck) == 0
