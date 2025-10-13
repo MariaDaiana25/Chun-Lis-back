@@ -9,7 +9,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from fastapi import HTTPException
+from app.services.exceptions import GameError
 
 from app.services.game_service import list_games_logic
 from app.schemas.schemas import GameStateResponse
@@ -85,11 +85,11 @@ async def test_list_games_db_error():
         mock_session.execute.side_effect = Exception("DB Error")
         mock_session.rollback = AsyncMock()
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(GameError) as exc_info:
             await list_games_logic(mock_session)
         
-        assert exc_info.value.status_code == 500
-        assert "Error al listar partidas" in exc_info.value.detail
+        assert exc_info.value.code == 500
+        assert "Error al listar partidas" in str(exc_info.value)
 
         mock_session.execute.assert_awaited_once()
         mock_session.rollback.assert_awaited_once()
@@ -99,8 +99,8 @@ async def test_list_games_db_error():
 async def test_list_games_session_none():
     """Test cuando la sesión es None"""
     
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await list_games_logic(None)
     
-    assert exc_info.value.status_code == 500
-    assert "Error al conectar con el servidor" in exc_info.value.detail
+    assert exc_info.value.code == 500
+    assert "Error al conectar con el servidor" in str(exc_info.value)
