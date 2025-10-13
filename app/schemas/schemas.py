@@ -28,6 +28,15 @@ class PlayerCreate(BaseModel):
     birthdate: date
     avatar: str | None = None
 
+
+# Esquema para listar jugadores (incluye game_id)
+class PlayerSchema(BaseModel):
+    id: int
+    name: str
+    birthdate: date
+    avatar: str | None = None
+    game_id: str | None = None
+
 class PlayerResponse(BaseModel):
     id: int
     name: str
