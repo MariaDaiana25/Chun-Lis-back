@@ -13,7 +13,8 @@ from app.schemas.schemas import (
     GameCreateResponse,
     TurnInfoResponse,
     PassActionRequest,
-    PassActionResponse
+    PassActionResponse,
+    PlaySetRequest  # Added import for PlaySetRequest
     )
 
 from app.schemas.deck_schema import DeckResponse
@@ -27,7 +28,8 @@ from app.services.game_service import (
     cantidad_mazo_regular_y_descarte,
     get_turn_info_logic,
     finish_game_logic,
-    pass_action_logic
+    pass_action_logic,
+    play_set_logic  # Added missing import
     )
 from app.services.exceptions import GameError
 from app.utils.websockets_manager import manager
@@ -121,12 +123,33 @@ async def get_secretos(game_id: str, session: AsyncSession = Depends(get_session
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
 
+# 10. Finalizar Partida
 @router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
 async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)):
     try:
         return await finish_game_logic(game_id, session)
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
+
+# 11. Jugar set
+@router.post("/{game_id}/play/set", status_code=status.HTTP_200_OK)
+async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession = Depends(get_session)):
+    """Jugar un set de cartas."""
+    try:
+        request.game_id = game_id
+        return await play_set_logic(request, session)
+    except GameError as e:
+       
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 # 10. Websocket
 @router.websocket("/ws/{game_id}")
