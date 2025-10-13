@@ -8,7 +8,8 @@ from app.models.player_model import Player
 
 from app.services.exceptions import GameError
 from app.schemas.card_schema import (DrawFromDeckRequest, DrawFromDeckResponse, 
-                                     DrawCardRequest, DrawCardResponse)
+                                     DrawCardRequest, DrawCardResponse,
+                                     LastDiscardedCardsRequest, LastDiscardedCardsResponse)
 from app.utils.websockets_manager import manager
 
 
@@ -142,3 +143,35 @@ async def tomar_carta(request: DrawCardRequest, session: AsyncSession) -> DrawCa
     except Exception as e:
         await session.rollback()
         raise GameError("Error al tomar cartas del mazo", code=500) from e
+    
+
+async def take_last_discarded_logic(request: LastDiscardedCardsRequest, n_last: int, session: AsyncSession) -> LastDiscardedCardsResponse: 
+    result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    player = await session.get(Player, request.player_id)
+    length_discard_pile = len(game.discard_pile)
+
+    if not player:
+        raise GameError("El jugador no existe", code=404)
+    if not game.started:
+        raise GameError("La partida no ha comenzado", code=400)
+    if length_discard_pile <= 0:
+        raise GameError("No hay descarte", code=404)
+
+    print(f"DEBUG discard_pile: {game.discard_pile}")
+    try:
+        # si hay menos cartas de las pedidas simplemente muestra las disponibles
+        if n_last > length_discard_pile:
+            last_n_discarded_cards = list(game.discard_pile)
+        # caso ideal
+        else:
+            last_n_discarded_cards = list(game.discard_pile[-n_last:])
+
+        return LastDiscardedCardsResponse(
+            player_id=request.player_id,
+            game_id=request.game_id,
+            last_discarded_cards_id=last_n_discarded_cards
+        )
+    except Exception as e:
+        await session.rollback()
+        raise GameError("Error al tomar las últimas n cartas del descarte", code=500) from e
