@@ -101,6 +101,13 @@ class TurnInfoResponse(BaseModel):
     total_players: int
 
 
+class GetDeckTopRequest(BaseModel):
+    player_id: int
+    game_id: str
+
+class GetDeckTopResponse(BaseModel):
+    top_cards: list[str]
+    
 class PlaySetRequest(BaseModel):
     player_id: int
     game_id: str | None = None
