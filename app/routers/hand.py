@@ -9,6 +9,8 @@ from app.services.hand_service import (
     descarte_carta,
     descarte_carta_obligatorio,
 )
+from app.services.exceptions import GameError
+from fastapi import HTTPException
 from app.schemas.schemas import (
     DiscardCardRequest,
     DiscardCardResponse,
@@ -31,10 +33,16 @@ async def obtener_mano_endpoint(game_id: str, player_id: int,
 # Ruta: Descarte normal
 @router.post("/discard-card", response_model=DiscardCardResponse, status_code=status.HTTP_200_OK)
 async def discard_card(request: DiscardCardRequest, session: AsyncSession = Depends(get_session)):
-    return await descarte_carta(request, session)
+    try:
+        return await descarte_carta(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e)) from e
 
 
 # Ruta: Descarte Obligatorio
 @router.post("/discard-card-obligated", response_model=DiscardCardObligatedResponse, status_code=status.HTTP_200_OK)
 async def discard_card_obligated(request: DiscardCardObligatedRequest, session: AsyncSession = Depends(get_session)):
-    return await descarte_carta_obligatorio(request, session)
+    try:
+        return await descarte_carta_obligatorio(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e)) from e

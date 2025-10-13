@@ -12,7 +12,9 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
 from fastapi import HTTPException
+from app.services.exceptions import GameError
 
 from app.schemas.schemas import GameCreateRequest, GameCreateResponse
 from app.services.game_service import create_game_logic
@@ -73,12 +75,12 @@ async def test_create_game_too_few_players():
     # CAMBIO: Usar GameCreateRequest
     request = GameCreateRequest(player_id=1, max_players=1, private=False)
 
-    # Se espera que lance una excepción HTTP 400
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance una GameError
+    with pytest.raises(GameError) as excinfo:
         await create_game_logic(request, mock_session)
 
-    assert excinfo.value.status_code == 400
-    assert excinfo.value.detail == "Cantidad de jugadores insuficiente"
+    assert excinfo.value.code == 400
+    assert str(excinfo.value) == "Cantidad de jugadores insuficiente"
 
     if hasattr(mock_session, 'commit'):
         mock_session.commit.assert_not_awaited()
@@ -95,12 +97,12 @@ async def test_create_game_too_many_players():
     # CAMBIO: Usar GameCreateRequest
     request = GameCreateRequest(player_id=1, max_players=10, private=False)
 
-    # Se espera que lance una excepción HTTP 400
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance una GameError
+    with pytest.raises(GameError) as excinfo:
         await create_game_logic(request, mock_session)
 
-    assert excinfo.value.status_code == 400
-    assert excinfo.value.detail == "Cantidad de jugadores excesiva"
+    assert excinfo.value.code == 400
+    assert str(excinfo.value) == "Cantidad de jugadores excesiva"
 
     if hasattr(mock_session, 'commit'):
         mock_session.commit.assert_not_awaited()
@@ -115,12 +117,12 @@ async def test_create_game_player_not_found():
 
     request = GameCreateRequest(player_id=999, max_players=4, private=False)
 
-    # Se espera que lance una excepción HTTP 404
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance una GameError
+    with pytest.raises(GameError) as excinfo:
         await create_game_logic(request, mock_session)
 
-    assert excinfo.value.status_code == 404
-    assert "Jugador con ID 999 no encontrado" in excinfo.value.detail
+    assert excinfo.value.code == 404
+    assert "Jugador con ID 999 no encontrado" in str(excinfo.value)
 
 
 @pytest.mark.asyncio
@@ -133,12 +135,12 @@ async def test_create_game_player_already_in_game():
 
     request = GameCreateRequest(player_id=1, max_players=4, private=False)
 
-    # Se espera que lance una excepción HTTP 400
-    with pytest.raises(HTTPException) as excinfo:
+    # Se espera que lance una GameError
+    with pytest.raises(GameError) as excinfo:
         await create_game_logic(request, mock_session)
 
-    assert excinfo.value.status_code == 400
-    assert "El jugador Ana ya está en la partida otra-partida" in excinfo.value.detail
+    assert excinfo.value.code == 400
+    assert "El jugador Ana ya está en la partida otra-partida" in str(excinfo.value)
 
     # Se comprueba que se haya hecho rollback
     mock_session.rollback.assert_awaited_once()

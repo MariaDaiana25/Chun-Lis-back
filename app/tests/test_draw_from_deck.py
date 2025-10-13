@@ -24,6 +24,8 @@ async def test_draw_from_deck_success():
                 deck=["carta_1", "carta_2", "carta_3"])
     game.players = [Player(id=1, name="TestPlayer", game_id="test_game")]
     hand = Hand(id=1, player_id=1, game_id="test_game", cards=["carta_inicial"])
+    # Simular que el jugador puede levantar 1 carta
+    game.cartas_por_levantar = {"1": 1}
     
     # Request de prueba
     request = DrawFromDeckRequest(player_id=1)

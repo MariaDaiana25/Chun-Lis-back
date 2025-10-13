@@ -30,8 +30,14 @@ class Game(Base):
     ultima_carta_visible = Column(String(100), nullable=True)  # Para guardar la última carta visible del mazo principal.
     draft_deck = Column(MutableList.as_mutable(JSON), default=[])  #MAS VALE QUE ANDE AHORA GIT
 
+    cartas_por_levantar = Column(MutableDict.as_mutable(JSON), default=dict)  # {player_id: cantidad}
+
     # Etapa del turno actual: "main_action", "discard_and_end_turn", etc.
     turn_phase = Column(String(30), default="main_action")
+
+    # Lista de sets jugados en la partida. Cada set puede tener estructura:
+    # {"player_id": int, "player_name": str, "cards": [str], "type": str, "created_at": "iso"}
+    played_sets = Column(MutableList.as_mutable(JSON), default=[])
 
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")

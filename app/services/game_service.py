@@ -1,6 +1,6 @@
 # pylint: disable=missing-function-docstring
 
-from fastapi import HTTPException
+from app.services.exceptions import GameError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.schemas.schemas import (
@@ -16,11 +16,22 @@ from app.schemas.schemas import (
     PassActionRequest,
     PassActionResponse,
     GetDeckTopRequest,
-    GetDeckTopResponse)
+    GetDeckTopResponse,
+    PlaySetResponse,
+    PlaySetRequest  # Added import for PlaySetRequest
+)
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
 from app.utils.websockets_manager import manager
+from app.utils.set_utils import (
+    classify_cards,
+    check_requirements,
+    create_set_entry,
+    REQUIRED,
+    JOKER,
+    #ARIADNE,
+)
 from sqlalchemy.orm import selectinload
 import uuid
 from datetime import datetime
@@ -52,26 +63,21 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     game = result.scalars().first()
 
     if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
-    
+        raise GameError("Partida no encontrada", code=404)
     if game.started:
-        raise HTTPException(status_code=400, detail="La partida ya ha comenzado")
-    
+        raise GameError("La partida ya ha comenzado", code=400)
     if len(game.players) >= game.max_players:
-        raise HTTPException(status_code=400, detail="La partida está llena")
-
+        raise GameError("La partida está llena", code=400)
     # CAMBIO: Buscar el jugador registrado por ID en lugar de crear uno nuevo
     player = await session.get(Player, request.player_id)
     if not player:
-        raise HTTPException(status_code=404, detail=f"Jugador con ID {request.player_id} no encontrado")
-    
+        raise GameError(f"Jugador con ID {request.player_id} no encontrado", code=404)
     # Verificar que el jugador no esté ya en otra partida
     if player.game_id is not None:
-        raise HTTPException(status_code=400, detail=f"El jugador {player.name} ya está en una partida")
-
+        raise GameError(f"El jugador {player.name} ya está en una partida", code=400)
     # Verificar que el jugador no esté ya en ESTA partida
     if any(p.id == request.player_id for p in game.players):
-        raise HTTPException(status_code=400, detail="El jugador ya está en la partida")
+        raise GameError("El jugador ya está en la partida", code=400)
 
     # CAMBIO: En lugar de crear nuevo jugador, actualizar el existente
     # Antes: new_player = Player(name=request.player_name, game_id=request.game_id)
@@ -107,19 +113,18 @@ async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -
     - Devuelve solo el ID
     """
     if request.max_players < 2:
-        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente")
+        raise GameError("Cantidad de jugadores insuficiente", code=400)
     if request.max_players > 6:
-        raise HTTPException(status_code=400, detail="Cantidad de jugadores excesiva")
+        raise GameError("Cantidad de jugadores excesiva", code=400)
     
     try:
         # Verificar que el jugador existe
         host_player = await session.get(Player, request.player_id)
         if not host_player:
-            raise HTTPException(status_code=404, detail=f"Jugador con ID {request.player_id} no encontrado")
-        
+            raise GameError(f"Jugador con ID {request.player_id} no encontrado", code=404)
         # Verificar que el jugador no esté ya en otra partida
         if host_player.game_id is not None:
-            raise HTTPException(status_code=400, detail=f"El jugador {host_player.name} ya está en la partida {host_player.game_id}")
+            raise GameError(f"El jugador {host_player.name} ya está en la partida {host_player.game_id}", code=400)
         
         game_id = str(uuid.uuid4())
         
@@ -142,17 +147,17 @@ async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -
 
         return GameCreateResponse(id=game_id)
 
-    except HTTPException:
+    except GameError:
         await session.rollback()
         raise
     except Exception as exc:
         await session.rollback()
-        raise HTTPException(status_code=500, detail="No se pudo crear la partida") from exc
+        raise GameError("No se pudo crear la partida", code=500) from exc
 
 
 async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
     if session is None:
-        raise HTTPException(status_code=500, detail="Error al conectar con el servidor")
+        raise GameError("Error al conectar con el servidor", code=500)
     
     try:
         result = await session.execute(select(Game).options(selectinload(Game.players)))
@@ -186,7 +191,7 @@ async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
         return games_list
     except Exception as e:
         await session.rollback()
-        raise HTTPException(status_code=500, detail="Error al listar partidas") from e
+        raise GameError("Error al listar partidas", code=500) from e
 
 
 async def start_game_logic(game_id: str, request: StartGameRequest, session: AsyncSession)-> StartGameResponse:
@@ -195,21 +200,18 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
     game = result.scalars().first()
 
     if not game:
-        raise HTTPException(status_code=404, detail="La partida no existe")
-        
-    if game.started:            
-        raise HTTPException(status_code=400, detail="La partida ya ha comenzado")
-    
-    if len(game.players) < 2:            
-        raise HTTPException(status_code=400, detail="Cantidad de jugadores insuficiente para iniciar")
-    
+        raise GameError("La partida no existe", code=404)
+    if game.started:
+        raise GameError("La partida ya ha comenzado", code=400)
+    if len(game.players) < 2:
+        raise GameError("Cantidad de jugadores insuficiente para iniciar", code=400)
     host_player = None
     for player in game.players:
         if player.id == request.host_id:
             host_player = player
             break
     if not host_player:
-        raise HTTPException(status_code=403, detail="Solo el host puede iniciar la partida")
+        raise GameError("Solo el host puede iniciar la partida", code=403)
         
     AC_birthdate = datetime.strptime("08/15/1890", "%m/%d/%Y").date() #Agatha Christie birthdate
     first_player = min(game.players, key = lambda p: abs((p.birthdate - AC_birthdate).days))
@@ -234,13 +236,28 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         secretos_por_jugador = {}
         mazo_secretos_copia = mazo_secretos.copy()
         for player in jugadores:
-            secretos = []
-            i = 0
-            while i < CARTAS_SECRETOS and mazo_secretos_copia:
-                carta = mazo_secretos_copia.pop(0)
-                secretos.append(carta)
-                i += 1
-            secretos_por_jugador[player.id] = secretos
+                secretos = []
+                i = 0
+                while i < CARTAS_SECRETOS and mazo_secretos_copia:
+                    carta = mazo_secretos_copia.pop(0)
+                    secretos.append(carta)
+                    i += 1
+                secretos_por_jugador[player.id] = secretos
+
+        # Verificar y asignar asesino si no fue entregado
+        asesino_entregado = False
+        for secretos in secretos_por_jugador.values():
+            if "You're the Murderer!!" in secretos:
+                asesino_entregado = True
+                break
+        if not asesino_entregado:
+            # Buscar jugador con menos secretos especiales y asignar asesino
+            jugador_objetivo = min(secretos_por_jugador, key=lambda k: sum(1 for s in secretos_por_jugador[k] if s != "Secret"))
+            # Reemplazar una carta "Secret" por el asesino
+            for idx, carta in enumerate(secretos_por_jugador[jugador_objetivo]):
+                if carta == "Secret":
+                    secretos_por_jugador[jugador_objetivo][idx] = "You're the Murderer!!"
+                    break
 
         # Repartir cartas iniciales desde el mazo principal
         mazo_principal_copia = [c for c in mazo_principal if c != "Murderer Escapes!"]
@@ -295,7 +312,7 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         )
     except Exception as e:
         await session.rollback()
-        raise HTTPException(status_code=500, detail="No se pudo iniciar la partida") from e
+        raise GameError("No se pudo iniciar la partida", code=500) from e
     
 
 #   TERMINAR TURNO
@@ -313,41 +330,27 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
     game = result.scalars().first()
 
     if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
-    
+        raise GameError("Partida no encontrada", code=404)
     if not game.started:
-        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
-
-    # Verifica que el jugador existe y está en la partida
-
+        raise GameError("La partida no ha comenzado", code=400)
     player = await session.get(Player, request.player_id)
     if not player or player.game_id != request.game_id:
-        raise HTTPException(status_code=404, detail="Jugador no está en la partida")
-
-    # Verifica que sea el turno del jugador
+        raise GameError("Jugador no está en la partida", code=404)
     if not game.turn_order or len(game.turn_order) == 0:
-        raise HTTPException(status_code=400, detail="Orden de turnos no establecido")
-    
+        raise GameError("Orden de turnos no establecido", code=400)
     current_player_name = game.turn_order[game.current_turn_index]
     if player.name != current_player_name:
-        raise HTTPException(status_code=403, detail="No es tu turno")
-
-    # ===============================================
-    # Validación: El jugador debe haber descartado al menos una carta antes de pasar el turno
-    # y debe estar en la etapa correcta
-    # ===============================================
+        raise GameError("No es tu turno", code=403)
     if game.turn_phase != "discard_and_end_turn":
-        raise HTTPException(status_code=400, detail="No puedes terminar el turno sin pasar la acción principal y descartar.")
-
+        raise GameError("No puedes terminar el turno sin pasar la acción principal y descartar.", code=400)
     result_hand = await session.execute(
         select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id)
     )
     hand = result_hand.scalars().first()
     if not hand:
-        raise HTTPException(status_code=404, detail="Mano no encontrada")
-
+        raise GameError("Mano no encontrada", code=404)
     if not hasattr(game, "discard_pile") or not game.discard_pile:
-        raise HTTPException(status_code=400, detail="Debes descartar al menos una carta antes de pasar el turno.")
+        raise GameError("Debes descartar al menos una carta antes de pasar el turno.", code=400)
 
     try:
         # Actualiza el campo jugador_con_turno, o sea al siguiente jugador.
@@ -398,7 +401,7 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
 
     except Exception as e:
         await session.rollback()
-        raise HTTPException(status_code=500, detail="Error al terminar el turno") from e
+        raise GameError("Error al terminar el turno", code=500) from e
     
 
 
@@ -414,23 +417,17 @@ async def pass_action_logic(request: PassActionRequest, session: AsyncSession) -
     game = result.scalars().first()
 
     if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
-    
+        raise GameError("Partida no encontrada", code=404)
     if not game.started:
-        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
-
-    # Verifica que el jugador existe y está en la partida
+        raise GameError("La partida no ha comenzado", code=400)
     player = await session.get(Player, request.player_id)
     if not player or player.game_id != request.game_id:
-        raise HTTPException(status_code=404, detail="Jugador no está en la partida")
-
-    # Verifica que sea el turno del jugador
+        raise GameError("Jugador no está en la partida", code=404)
     if not game.turn_order or len(game.turn_order) == 0:
-        raise HTTPException(status_code=400, detail="Orden de turnos no establecido")
-    
+        raise GameError("Orden de turnos no establecido", code=400)
     current_player_name = game.turn_order[game.current_turn_index]
     if player.name != current_player_name:
-        raise HTTPException(status_code=403, detail="No es tu turno")
+        raise GameError("No es tu turno", code=403)
 
     try:
 
@@ -453,7 +450,7 @@ async def pass_action_logic(request: PassActionRequest, session: AsyncSession) -
 
     except Exception as e:
         await session.rollback()
-        raise HTTPException(status_code=500, detail="Error al pasar la acción") from e
+        raise GameError("Error al pasar la acción", code=500) from e
 
 
 
@@ -465,7 +462,7 @@ async def cantidad_mazo_regular_y_descarte(game_id: str, session: AsyncSession) 
     result = await session.execute(select(Game).where(Game.id == game_id))
     game = result.scalars().first()
     if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
+        raise GameError("Partida no encontrada", code=404)
     regular_count = len(game.deck) if hasattr(game, 'deck') and game.deck else 0
     discard_count = len(game.discard_pile) if hasattr(game, 'discard_pile') and game.discard_pile else 0
     return DeckResponse(regular_deck_count=regular_count, discard_pile_count=discard_count)
@@ -482,16 +479,16 @@ async def get_turn_info_logic(game_id: str, session: AsyncSession) -> TurnInfoRe
                                    .where(Game.id == game_id))
     game = result.scalars().first()
     if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
+        raise GameError("Partida no encontrada", code=404)
     if not game.started:
-        raise HTTPException(status_code=400, detail="La partida no ha comenzado")
+        raise GameError("La partida no ha comenzado", code=400)
     if not game.turn_order or len(game.turn_order) == 0:
-        raise HTTPException(status_code=400, detail="Orden de turnos no establecido")
+        raise GameError("Orden de turnos no establecido", code=400)
     
     current_player_name = game.turn_order[game.current_turn_index]
     current_player = next((p for p in game.players if p.name == current_player_name), None)
     if not current_player:
-        raise HTTPException(status_code=500, detail="Error interno: jugador en turno no encontrado")
+        raise GameError("Error interno: jugador en turno no encontrado", code=500)
 
     return TurnInfoResponse(
         game_id=game.id,
@@ -511,7 +508,7 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
     result = await session.execute(select(Game).where(Game.id == game_id))
     game = result.scalars().first()
     if not game:
-        raise HTTPException(status_code=404, detail="Partida no encontrada")
+        raise GameError("Partida no encontrada", code=404)
 
     # 2. Verificar si el mazo está vacío
     if len(game.deck) == 0:
@@ -539,3 +536,208 @@ async def get_deck_top_cards_logic(request: GetDeckTopRequest, session: AsyncSes
     else:
         top_cards = list(game.draft_deck)[:len(game.draft_deck)]
     return GetDeckTopResponse(top_cards=top_cards)
+        top_cards = list(game.deck)[:len(game.deck)]
+    return GetDeckTopResponse(top_cards=top_cards)
+
+
+async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> PlaySetResponse:
+    """Procesa la jugada de un set: crear nuevo set o añadir a uno existente.
+
+    Reglas principales aplicadas:
+    - Las cartas deben pertenecer al jugador.
+    - No se permiten sets compuestos únicamente por comodines.
+    - Los comodines pueden completar un nuevo set, pero no pueden añadirse a sets ya existentes.
+    - Puedes añadir cartas del mismo tipo a tus propios sets.
+    - Solo la carta 'Ariadne Oliver' puede añadirse a sets de otros jugadores.
+    """
+    # Cargar partida y validaciones básicas
+    result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if not game.started:
+        raise GameError("La partida no ha comenzado", code=400)
+
+    player = await session.get(Player, request.player_id)
+    if not player or player.game_id != request.game_id:
+        raise GameError("Jugador no está en la partida", code=404)
+
+    # Obtener mano
+    result_hand = await session.execute(select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id))
+    hand = result_hand.scalars().first()
+    if not hand:
+        raise GameError("Mano no encontrada", code=404)
+
+    if not request.card_ids or len(request.card_ids) == 0:
+        raise GameError("Debes enviar al menos una carta para jugar", code=400)
+
+    # Verificar propiedad de cartas
+    for c in request.card_ids:
+        if c not in hand.cards:
+            raise GameError(f"No posees la carta: {c}", code=400)
+
+    # Clasificar cartas
+    try:
+        non_jokers, jokers = classify_cards(request.card_ids, joker=JOKER)
+    except ValueError as e:
+        raise GameError(str(e), code=400)
+
+    first_type = non_jokers[0]
+
+    target_idx = request.target_set_index
+
+    # Si el cliente envía un target_set_index pero no hay sets en mesa,
+    if target_idx is not None and (not hasattr(game, 'played_sets') or not game.played_sets):
+        target_idx = None
+
+    try:
+        # Crear nuevo set
+        if target_idx is None:
+            try:
+                check_requirements(first_type, non_jokers, jokers)
+            except ValueError as e:
+                raise GameError(str(e), code=400)
+
+            set_entry = create_set_entry(player.id, player.name, request.card_ids, first_type)
+
+            for c in request.card_ids:
+                hand.cards.remove(c)
+                game.discard_pile.append(c)
+
+            if not hasattr(game, 'played_sets') or game.played_sets is None:
+                game.played_sets = []
+            game.played_sets.append(set_entry)
+            # Reponer mano hasta 6 cartas
+            try:
+                await session.commit()
+                await session.refresh(hand)
+            except Exception:
+                await session.rollback()
+                raise
+
+            # Robar cartas del mazo para reponer la mano a 6
+            needed = 6 - len(hand.cards)
+            if needed > 0:
+                drawn = []
+                remaining = getattr(game, 'deck', []) or []
+                i = 0
+                while i < needed and remaining:
+                    drawn.append(remaining.pop(0))
+                    i += 1
+                hand.cards.extend(drawn)
+                game.deck = remaining
+                try:
+                    await session.commit()
+                    await session.refresh(hand)
+                except Exception:
+                    await session.rollback()
+                    raise
+
+            await manager.broadcast(request.game_id, {
+                "event": "set_played",
+                "game_id": request.game_id,
+                "player_id": player.id,
+                "player_name": player.name,
+                "cards": request.card_ids,
+                "set_type": first_type,
+                "action": "new_set"
+            })
+
+            return PlaySetResponse(success=True, message="Set jugado correctamente", player_hand=hand.cards, played_sets=game.played_sets)
+
+        # Añadir a set existente
+        if not hasattr(game, 'played_sets') or not game.played_sets:
+            # Devolver snapshot para que el cliente pueda sincronizar su estado
+            raise GameError("No hay sets en la mesa para añadir", code=409, data={"played_sets": game.played_sets or []})
+        if target_idx < 0 or target_idx >= len(game.played_sets):
+            # Índice desactualizado: incluir estado actual de played_sets
+            raise GameError("Índice de set objetivo inválido", code=409, data={"played_sets": game.played_sets})
+
+        target_set = game.played_sets[target_idx]
+        target_owner = target_set.get('player_id')
+        target_type = target_set.get('type')
+
+        # Jokers no permitidos al añadir a sets existentes
+        if jokers:
+            raise GameError("No se pueden añadir comodines a sets existentes", code=400)
+
+        # Añadir a propio set
+        if target_owner == player.id:
+            if any(c != target_type for c in non_jokers):
+                raise GameError("Solo puedes añadir cartas del mismo tipo a tu set", code=400)
+
+            for c in request.card_ids:
+                hand.cards.remove(c)
+                game.discard_pile.append(c)
+                target_set['cards'].append(c)
+
+            target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
+            # Reponer mano hasta 6 cartas
+            try:
+                await session.commit()
+                await session.refresh(hand)
+            except Exception:
+                await session.rollback()
+                raise
+
+            needed = 6 - len(hand.cards)
+            if needed > 0:
+                drawn = []
+                remaining = getattr(game, 'deck', []) or []
+                i = 0
+                while i < needed and remaining:
+                    drawn.append(remaining.pop(0))
+                    i += 1
+                hand.cards.extend(drawn)
+                game.deck = remaining
+                try:
+                    await session.commit()
+                    await session.refresh(hand)
+                except Exception:
+                    await session.rollback()
+                    raise
+
+            await manager.broadcast(request.game_id, {
+                "event": "set_added_to",
+                "game_id": request.game_id,
+                "player_id": player.id,
+                "player_name": player.name,
+                "target_set_index": target_idx,
+                "cards": request.card_ids,
+                "action": "add_to_own_set"
+            })
+
+            return PlaySetResponse(success=True, message="Cartas añadidas a tu set", player_hand=hand.cards, played_sets=game.played_sets)
+
+        # Añadir a set de otro jugador
+        # if target_owner != player.id:
+        #     if len(request.card_ids) != 1 or request.card_ids[0] != ARIADNE:
+        #         raise GameError("Solo puedes añadir una carta 'Ariadne Oliver' a un set de otro jugador", code=400)
+        #
+        #     hand.cards.remove(ARIADNE)
+        #     game.discard_pile.append(ARIADNE)
+        #     target_set['cards'].append(ARIADNE)
+        #     target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
+        #     await session.commit()
+        #     await session.refresh(hand)
+        #
+        #     await manager.broadcast(request.game_id, {
+        #         "event": "set_added_by_ariadne",
+        #         "game_id": request.game_id,
+        #         "player_id": player.id,
+        #         "player_name": player.name,
+        #         "target_set_index": target_idx,
+        #         "cards": [ARIADNE],
+        #         "action": "add_ariadne_to_other"
+        #     })
+        #
+        #     return PlaySetResponse(success=True, message="Ariadne añadida al set", player_hand=hand.cards, played_sets=game.played_sets)
+
+        raise GameError("Operación de añadir a set no permitida", code=400)
+
+    except GameError:
+        await session.rollback()
+        raise
+    except Exception as exc:
+        await session.rollback()
+        raise GameError("Error al procesar jugada de set", code=500) from exc
