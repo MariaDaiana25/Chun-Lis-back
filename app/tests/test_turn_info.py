@@ -10,7 +10,9 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock
+
 from fastapi import HTTPException
+from app.services.exceptions import GameError
 
 from app.services.game_service import get_turn_info_logic
 from app.schemas.schemas import TurnInfoResponse
@@ -70,10 +72,10 @@ async def test_get_turn_info_game_not_found():
     mock_session = AsyncMock()
     mock_session.execute.return_value = mock_result
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await get_turn_info_logic("gameX", mock_session)
-    assert exc_info.value.status_code == 404
-    assert "Partida no encontrada" in str(exc_info.value.detail)
+    assert exc_info.value.code == 404
+    assert "Partida no encontrada" in str(exc_info.value)
 
 @pytest.mark.asyncio
 async def test_get_turn_info_game_not_started():
@@ -91,10 +93,10 @@ async def test_get_turn_info_game_not_started():
     mock_session = AsyncMock()
     mock_session.execute.return_value = mock_result
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await get_turn_info_logic(game_id, mock_session)
-    assert exc_info.value.status_code == 400
-    assert "La partida no ha comenzado" in str(exc_info.value.detail)
+    assert exc_info.value.code == 400
+    assert "La partida no ha comenzado" in str(exc_info.value)
 
 @pytest.mark.asyncio
 async def test_get_turn_info_no_turn_order():
@@ -111,10 +113,10 @@ async def test_get_turn_info_no_turn_order():
     mock_session = AsyncMock()
     mock_session.execute.return_value = mock_result
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await get_turn_info_logic(game_id, mock_session)
-    assert exc_info.value.status_code == 400
-    assert "Orden de turnos no establecido" in str(exc_info.value.detail)
+    assert exc_info.value.code == 400
+    assert "Orden de turnos no establecido" in str(exc_info.value)
 
 @pytest.mark.asyncio
 async def test_get_turn_info_current_player_not_found():
@@ -130,7 +132,7 @@ async def test_get_turn_info_current_player_not_found():
     mock_session = AsyncMock()
     mock_session.execute.return_value = mock_result
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await get_turn_info_logic(game_id, mock_session)
-    assert exc_info.value.status_code == 500
-    assert "jugador en turno no encontrado" in str(exc_info.value.detail)
+    assert exc_info.value.code == 500
+    assert "jugador en turno no encontrado" in str(exc_info.value)

@@ -12,7 +12,8 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from fastapi import HTTPException
+
+from app.services.exceptions import GameError
 
 from app.schemas.schemas import EndTurnRequest, EndTurnResponse
 from app.services.game_service import end_turn_logic
@@ -27,13 +28,15 @@ class MockPlayer:
 
 
 class MockGame:
-    def __init__(self, id, started, max_players, turn_order=None, current_turn_index=0):
+    def __init__(self, id, started, max_players, turn_order=None, current_turn_index=0, turn_phase="discard_and_end_turn", discard_pile=None):
         self.id = id
         self.started = started
         self.max_players = max_players
         self.turn_order = turn_order or []
         self.current_turn_index = current_turn_index
         self.players = []
+        self.turn_phase = turn_phase
+        self.discard_pile = discard_pile if discard_pile is not None else ["descartada"]
 
 
 @pytest.mark.asyncio
@@ -51,7 +54,9 @@ async def test_end_turn_success():
         started=True, 
         max_players=4,
         turn_order=["Ana", "Bruno", "Carlos"],
-        current_turn_index=0  # Es el turno de Ana
+        current_turn_index=0,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
     game.players = [player1, player2, player3]
     
@@ -106,11 +111,10 @@ async def test_end_turn_game_not_found():
     mock_session.execute.return_value = mock_result
     
     # Verificar que se levantó excepción
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
-    
-    assert exc_info.value.status_code == 404
-    assert "Partida no encontrada" in str(exc_info.value.detail)
+    assert exc_info.value.code == 404
+    assert "Partida no encontrada" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
@@ -125,7 +129,9 @@ async def test_end_turn_game_not_started():
         started=False,  # Partida todavía no empezó
         max_players=4,
         turn_order=["Ana"],
-        current_turn_index=0
+        current_turn_index=0,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
     
     request = EndTurnRequest(player_id=1, game_id="game1")
@@ -138,11 +144,10 @@ async def test_end_turn_game_not_started():
     mock_session.get.return_value = player1
     
     # Verificar que se levantó excepción
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
-    
-    assert exc_info.value.status_code == 400
-    assert "La partida no ha comenzado" in str(exc_info.value.detail)
+    assert exc_info.value.code == 400
+    assert "La partida no ha comenzado" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
@@ -158,7 +163,9 @@ async def test_end_turn_not_player_turn():
         started=True, 
         max_players=4,
         turn_order=["Ana", "Bruno"],
-        current_turn_index=1  # Es el turno de Bruno (con el índice 1)
+        current_turn_index=1,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
     game.players = [player1, player2]
     
@@ -172,11 +179,10 @@ async def test_end_turn_not_player_turn():
     mock_session.get.return_value = player1
     
     # Verificar que se levantó excepción
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
-    
-    assert exc_info.value.status_code == 403
-    assert "No es tu turno" in str(exc_info.value.detail)
+    assert exc_info.value.code == 403
+    assert "No es tu turno" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
@@ -191,8 +197,10 @@ async def test_end_turn_player_not_in_game():
         id="game1", 
         started=True, 
         max_players=4,
-        turn_order=["Ana", "Bruno"],  # Solo Ana y Bruno se encuentran en la partida
-        current_turn_index=0
+        turn_order=["Ana", "Bruno"],
+        current_turn_index=0,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
     game.players = [player1, player2]
     
@@ -207,11 +215,10 @@ async def test_end_turn_player_not_in_game():
     mock_session.get.return_value = None  # Jugador no fue encontrado o no está en la partida
 
     # Verificar que se levantó excepción
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
-    
-    assert exc_info.value.status_code == 404
-    assert "Jugador no está en la partida" in str(exc_info.value.detail)
+    assert exc_info.value.code == 404
+    assert "Jugador no está en la partida" in str(exc_info.value)
 
 
 @pytest.mark.asyncio
@@ -227,7 +234,9 @@ async def test_end_turn_cycle_back_to_first_player():
         started=True, 
         max_players=4,
         turn_order=["Ana", "Bruno"],
-        current_turn_index=1  # Es el turno de Bruno (quien último jugador)
+        current_turn_index=1,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
     game.players = [player1, player2]
     
@@ -268,8 +277,10 @@ async def test_end_turn_no_turn_order():
         id="game1", 
         started=True, 
         max_players=4,
-        turn_order=[],  # Sin orden de turnos
-        current_turn_index=0
+        turn_order=[],
+        current_turn_index=0,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
     game.players = [player1]
     
@@ -283,8 +294,7 @@ async def test_end_turn_no_turn_order():
     mock_session.get.return_value = player1
 
     # Verificar que se levantó excepción
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
-    
-    assert exc_info.value.status_code == 400
-    assert "Orden de turnos no establecido" in str(exc_info.value.detail)
+    assert exc_info.value.code == 400
+    assert "Orden de turnos no establecido" in str(exc_info.value)
