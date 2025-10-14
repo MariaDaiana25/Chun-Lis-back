@@ -11,9 +11,11 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+from fastapi import HTTPException
+from app.services.exceptions import GameError
+
 from app.services.game_service import get_turn_info_logic
 from app.schemas.schemas import TurnInfoResponse
-from app.services.exceptions import GameError
 
 # Mock classes esto es para evitar problemas de SQLAlchemy en tests
 class MockPlayer:
@@ -62,7 +64,9 @@ async def test_get_turn_info_success():
 
 @pytest.mark.asyncio
 async def test_get_turn_info_game_not_found():
+
     '''Test en caso de que la partida no exista.'''
+
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = None
     mock_session = AsyncMock()
@@ -75,7 +79,9 @@ async def test_get_turn_info_game_not_found():
 
 @pytest.mark.asyncio
 async def test_get_turn_info_game_not_started():
+
     '''Test en caso de que la partida no haya comenzado.'''
+
     game_id = "game2"
     player1 = MockPlayer(1, "Ana", date(2000, 1, 1), game_id)
     turn_order = ["Ana"]
@@ -94,7 +100,9 @@ async def test_get_turn_info_game_not_started():
 
 @pytest.mark.asyncio
 async def test_get_turn_info_no_turn_order():
+
     '''Test en caso de que no se haya establecido el orden de turnos.'''
+
     game_id = "game3"
     player1 = MockPlayer(1, "Ana", date(2000, 1, 1), game_id)
     mock_game = MockGame(game_id, True, 2, [], 0)
@@ -112,6 +120,7 @@ async def test_get_turn_info_no_turn_order():
 
 @pytest.mark.asyncio
 async def test_get_turn_info_current_player_not_found():
+
     '''Test en caso de que el jugador en turno no se encuentre entre los jugadores.'''
     game_id = "game4"
     turn_order = ["Ghost"]

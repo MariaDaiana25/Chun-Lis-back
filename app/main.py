@@ -1,7 +1,9 @@
+from fastapi.responses import JSONResponse
 # pylint: disable=missing-function-docstring
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from app.services.exceptions import GameError
 from app.routers import game
 from app.routers import hand
 from app.routers import player
@@ -11,6 +13,7 @@ from app.db.database import engine
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import Request, Response
 import traceback
+import json
 
 #from app.routers.game import router as create_game_router  # si lo pusiste en otro archivo
 
@@ -25,6 +28,14 @@ async def lifespan(_app: FastAPI):
     yield
 
 app = FastAPI(lifespan=lifespan)
+
+# Handler global para GameError
+@app.exception_handler(GameError)
+async def game_error_handler(request: Request, exc: GameError):
+    return JSONResponse(
+        status_code=exc.code if hasattr(exc, 'code') else 400,
+        content={"detail": str(exc)}
+    )
 
 # Endpoint raíz para evitar 404
 @app.get("/")

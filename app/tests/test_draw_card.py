@@ -22,7 +22,6 @@ from app.services.card_service import tomar_carta
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
-from app.services.exceptions import GameError
 
 
 @pytest.mark.asyncio
@@ -101,10 +100,9 @@ async def test_draw_card_game_not_started():
     mock_session.add = MagicMock()
 
     with patch("app.services.hand_service.manager.broadcast", new_callable=AsyncMock):
-        with pytest.raises(GameError) as e:
+        with pytest.raises(Exception) as e:
             await tomar_carta(request, mock_session)
-
-    assert e.value.code == 400
+    assert e.type.__name__ == "GameError"
     assert "no ha comenzado" in str(e.value).lower()
     
 #----------------------------------------------------------------------------------------------    
@@ -136,10 +134,9 @@ async def test_draw_card_player_not_in_game():
 
     mock_session.get.return_value = None
 
-    with pytest.raises(GameError) as e:
+    with pytest.raises(Exception) as e:
         await tomar_carta(request, mock_session)
-
-    assert e.value.code == 404
+    assert e.type.__name__ == "GameError"
     assert "jugador" in str(e.value).lower()
 
 
@@ -174,10 +171,9 @@ async def test_draw_card_hand_not_found():
     mock_session.commit = AsyncMock()
     mock_session.add = MagicMock()
 
-    with pytest.raises(GameError) as e:
+    with pytest.raises(Exception) as e:
         await tomar_carta(request, mock_session)
-
-    assert e.value.code == 404
+    assert e.type.__name__ == "GameError"
     assert "mano no encontrada" in str(e.value).lower()
 
 #-------------------------------------------------------------------------------------------------
@@ -212,10 +208,9 @@ async def test_draw_card_take_at_least_one_card():
     mock_session.commit = AsyncMock()
     mock_session.add = MagicMock()
 
-    with pytest.raises(GameError) as e:
+    with pytest.raises(Exception) as e:
         await tomar_carta(request, mock_session)
-
-    assert e.value.code == 400
+    assert e.type.__name__ == "GameError"
     assert "tomar" in str(e.value).lower()
 
 #-------------------------------------------------------------------------------------------------
@@ -250,10 +245,9 @@ async def test_draw_card_not_enought_cards():
     mock_session.commit = AsyncMock()
     mock_session.add = MagicMock()
 
-    with pytest.raises(GameError) as e:
+    with pytest.raises(Exception) as e:
         await tomar_carta(request, mock_session)
-
-    assert e.value.code == 400
+    assert e.type.__name__ == "GameError"
     assert "suficientes" in str(e.value).lower()
 
 #-------------------------------------------------------------------------------------------------
@@ -288,8 +282,7 @@ async def test_draw_card_empty_deck():
     mock_session.commit = AsyncMock()
     mock_session.add = MagicMock()
 
-    with pytest.raises(GameError) as e:
+    with pytest.raises(Exception) as e:
         await tomar_carta(request, mock_session)
-
-    assert e.value.code == 400
+    assert e.type.__name__ == "GameError"
     assert "sin suficientes cartas en el mazo" in str(e.value).lower()

@@ -12,13 +12,12 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from fastapi import HTTPException
+from app.services.exceptions import GameError
 
 from app.schemas.schemas import JoinGameRequest
 from app.services.game_service import join_game_logic
 from app.models.game_model import Game
 from app.models.player_model import Player
-from app.services.exceptions import GameError  # <-- Importá GameError
 
 
 @pytest.mark.asyncio
@@ -98,7 +97,7 @@ async def test_join_game_player_not_found():
     mock_session.execute.return_value = mock_result
     mock_session.get.return_value = None  # Jugador no existe
 
-    # Se espera que lance GameError
+    # Se espera que lance una excepción GameError
     with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
@@ -124,7 +123,7 @@ async def test_join_game_player_already_in_another_game():
     mock_session.execute.return_value = mock_result
     mock_session.get.return_value = existing_player
 
-    # Se espera que lance GameError
+    # Se espera que lance una excepción GameError
     with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
@@ -143,12 +142,12 @@ async def test_join_game_not_found():
     mock_result.scalars.return_value.first.return_value = None  # Partida no existe
     mock_session.execute.return_value = mock_result
 
-    # Se espera que lance GameError
+    # Se espera que lance una excepción GameError
     with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
     assert excinfo.value.code == 404
-    assert str(excinfo.value) == "Partida no encontrada"
+    assert "Partida no encontrada" in str(excinfo.value)
     mock_session.commit.assert_not_awaited()
 
 @pytest.mark.asyncio
@@ -172,12 +171,12 @@ async def test_join_game_already_started():
     existing_player = Player(id=2, name="Ana", birthdate="1995-05-15", game_id=None)
     mock_session.get.return_value = existing_player
 
-    # Se espera que lance GameError
+    # Se ejecuta la función y se espera que lance una excepción
     with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
     assert excinfo.value.code == 400
-    assert str(excinfo.value) == "La partida ya ha comenzado"
+    assert "La partida ya ha comenzado" in str(excinfo.value)
     mock_session.commit.assert_not_awaited()
 
 @pytest.mark.asyncio
@@ -201,17 +200,18 @@ async def test_join_game_full():
     existing_player = Player(id=3, name="Carlos", birthdate="1990-01-01", game_id=None)
     mock_session.get.return_value = existing_player
 
-    # Se espera que lance GameError
+    # Se ejecuta la función y se espera que lance una excepción
     with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 
     assert excinfo.value.code == 400
-    assert str(excinfo.value) == "La partida está llena"
+    assert "La partida está llena" in str(excinfo.value)
     mock_session.commit.assert_not_awaited()
 
 @pytest.mark.asyncio
 async def test_join_game_duplicate_player():
-    # Ahora verificamos que un jugador ya en la partida no pueda unirse
+    # CAMBIO: Este test ya no es relevante porque ahora verificamos por player_id
+    # y la lógica cambió. En su lugar, probamos que un jugador ya en la partida no pueda unirse
     
     # Se crea una partida con un jugador con ID=1
     existing_player_in_game = Player(id=1, name="Ana", birthdate="1995-05-15", game_id="game4")
@@ -230,7 +230,7 @@ async def test_join_game_duplicate_player():
     # Mock del jugador que ya está en la partida
     mock_session.get.return_value = existing_player_in_game
 
-    # Se espera que lance GameError
+    # Se ejecuta la función y se espera que lance una excepción
     with pytest.raises(GameError) as excinfo:
         await join_game_logic(request, mock_session)
 

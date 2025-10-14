@@ -109,12 +109,11 @@ async def test_start_game_already_started():
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
 
-    # Ejecutar y verificar el resultado (no excepción)
-    response = await start_game_logic("game1", request, mock_session)
-    assert response.id == "game1"
-    assert response.started is True
-    assert response.max_players == 4
-    assert set(response.players) == {"Ana", "Bruno", "Carlos"}
+    # Ejecutar y verificar que lanza GameError
+    with pytest.raises(GameError) as exc_info:
+        await start_game_logic("game1", request, mock_session)
+    assert exc_info.value.code == 400
+    assert "La partida ya ha comenzado" in str(exc_info.value)
 
 
 @pytest.mark.asyncio

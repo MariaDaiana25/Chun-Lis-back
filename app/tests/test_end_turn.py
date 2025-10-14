@@ -13,9 +13,10 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from app.services.exceptions import GameError
+
 from app.schemas.schemas import EndTurnRequest, EndTurnResponse
 from app.services.game_service import end_turn_logic
-from app.services.exceptions import GameError
 
 
 # Mock classes para evitar problemas de SQLAlchemy en tests
@@ -27,13 +28,15 @@ class MockPlayer:
 
 
 class MockGame:
-    def __init__(self, id, started, max_players, turn_order=None, current_turn_index=0):
+    def __init__(self, id, started, max_players, turn_order=None, current_turn_index=0, turn_phase="discard_and_end_turn", discard_pile=None):
         self.id = id
         self.started = started
         self.max_players = max_players
         self.turn_order = turn_order or []
         self.current_turn_index = current_turn_index
         self.players = []
+        self.turn_phase = turn_phase
+        self.discard_pile = discard_pile if discard_pile is not None else ["descartada"]
 
 
 @pytest.mark.asyncio
@@ -51,11 +54,11 @@ async def test_end_turn_success():
         started=True, 
         max_players=4,
         turn_order=["Ana", "Bruno", "Carlos"],
-        current_turn_index=0  # Es el turno de Ana
+        current_turn_index=0,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
     game.players = [player1, player2, player3]
-    game.turn_phase = "discard_and_end_turn"  # Necesario para pasar la validación
-    game.discard_pile = ["desc_1"]            # Necesario para pasar la validación
     
     request = EndTurnRequest(player_id=1, game_id="game1")  # Ana termina su turno
     
@@ -96,13 +99,18 @@ async def test_end_turn_success():
 
 @pytest.mark.asyncio
 async def test_end_turn_game_not_found():
+
     """Test cuando la partida no existe"""
+
     request = EndTurnRequest(player_id=1, game_id="noexistente")
+    
+    # Mock de la sesión en partida no encontrada
     mock_session = AsyncMock()
     mock_result = MagicMock()
-    mock_result.scalars.return_value.first.return_value = None
+    mock_result.scalars.return_value.first.return_value = None  # Acá no se encontró la partida
     mock_session.execute.return_value = mock_result
-
+    
+    # Verificar que se levantó excepción
     with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
     assert exc_info.value.code == 404
@@ -111,24 +119,31 @@ async def test_end_turn_game_not_found():
 
 @pytest.mark.asyncio
 async def test_end_turn_game_not_started():
+
     """Test cuando la partida no ha empezado"""
+
     player1 = MockPlayer(id=1, name="Ana", game_id="game1")
+    
     game = MockGame(
         id="game1", 
-        started=False,
+        started=False,  # Partida todavía no empezó
         max_players=4,
         turn_order=["Ana"],
-        current_turn_index=0
+        current_turn_index=0,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
-    game.turn_phase = "discard_and_end_turn"
-    game.discard_pile = ["desc_1"]
+    
     request = EndTurnRequest(player_id=1, game_id="game1")
+    
+    # Mock de la sesión
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
     mock_session.get.return_value = player1
-
+    
+    # Verificar que se levantó excepción
     with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
     assert exc_info.value.code == 400
@@ -137,26 +152,33 @@ async def test_end_turn_game_not_started():
 
 @pytest.mark.asyncio
 async def test_end_turn_not_player_turn():
+
     """Test cuando no es el turno del jugador"""
+
     player1 = MockPlayer(id=1, name="Ana", game_id="game1")
     player2 = MockPlayer(id=2, name="Bruno", game_id="game1")
+    
     game = MockGame(
         id="game1", 
         started=True, 
         max_players=4,
         turn_order=["Ana", "Bruno"],
-        current_turn_index=1
+        current_turn_index=1,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
-    game.turn_phase = "discard_and_end_turn"
-    game.discard_pile = ["desc_1"]
     game.players = [player1, player2]
-    request = EndTurnRequest(player_id=1, game_id="game1")
+    
+    request = EndTurnRequest(player_id=1, game_id="game1")  # Ana trata de terminar su turno
+    
+    # Mock de la sesión
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
     mock_session.get.return_value = player1
-
+    
+    # Verificar que se levantó excepción
     with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
     assert exc_info.value.code == 403
@@ -165,26 +187,34 @@ async def test_end_turn_not_player_turn():
 
 @pytest.mark.asyncio
 async def test_end_turn_player_not_in_game():
+
     """Test cuando el jugador no está en la partida"""
+
     player1 = MockPlayer(id=1, name="Ana", game_id="game1")
     player2 = MockPlayer(id=2, name="Bruno", game_id="game1")
+    
     game = MockGame(
         id="game1", 
         started=True, 
         max_players=4,
         turn_order=["Ana", "Bruno"],
-        current_turn_index=0
+        current_turn_index=0,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
-    game.turn_phase = "discard_and_end_turn"
-    game.discard_pile = ["desc_1"]
     game.players = [player1, player2]
+    
+    # Carlos (id=3) no está en la partida pero trata de terminar turno
     request = EndTurnRequest(player_id=3, game_id="game1")
+    
+    # Mock de la sesión
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = game
     mock_session.execute.return_value = mock_result
-    mock_session.get.return_value = None
+    mock_session.get.return_value = None  # Jugador no fue encontrado o no está en la partida
 
+    # Verificar que se levantó excepción
     with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
     assert exc_info.value.code == 404
@@ -193,6 +223,7 @@ async def test_end_turn_player_not_in_game():
 
 @pytest.mark.asyncio
 async def test_end_turn_cycle_back_to_first_player():
+
     """Test cuando el último jugador termina turno y vuelve al primero"""
 
     player1 = MockPlayer(id=1, name="Ana", game_id="game1")
@@ -203,10 +234,10 @@ async def test_end_turn_cycle_back_to_first_player():
         started=True, 
         max_players=4,
         turn_order=["Ana", "Bruno"],
-        current_turn_index=1  # Es el turno de Bruno (quien último jugador)
+        current_turn_index=1,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
-    game.turn_phase = "discard_and_end_turn"
-    game.discard_pile = ["desc_1"]
     game.players = [player1, player2]
     
     request = EndTurnRequest(player_id=2, game_id="game1")  # Bruno termina su turno
@@ -237,6 +268,7 @@ async def test_end_turn_cycle_back_to_first_player():
 
 @pytest.mark.asyncio
 async def test_end_turn_no_turn_order():
+
     """Test cuando no hay orden de turnos establecido"""
 
     player1 = MockPlayer(id=1, name="Ana", game_id="game1")
@@ -245,11 +277,11 @@ async def test_end_turn_no_turn_order():
         id="game1", 
         started=True, 
         max_players=4,
-        turn_order=[],  # Sin orden de turnos
-        current_turn_index=0
+        turn_order=[],
+        current_turn_index=0,
+        turn_phase="discard_and_end_turn",
+        discard_pile=["descartada"]
     )
-    game.turn_phase = "discard_and_end_turn"
-    game.discard_pile = ["desc_1"]
     game.players = [player1]
     
     request = EndTurnRequest(player_id=1, game_id="game1")
@@ -261,6 +293,7 @@ async def test_end_turn_no_turn_order():
     mock_session.execute.return_value = mock_result
     mock_session.get.return_value = player1
 
+    # Verificar que se levantó excepción
     with pytest.raises(GameError) as exc_info:
         await end_turn_logic(request, mock_session)
     assert exc_info.value.code == 400

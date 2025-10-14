@@ -6,7 +6,7 @@ from app.models.hand_model import Hand
 from app.models.game_model import Game
 from app.models.player_model import Player
 
-from app.services.exceptions import GameError  # Usar GameError en vez de HTTPException
+from app.services.exceptions import GameError
 from app.schemas.schemas import (DiscardCardRequest, DiscardCardResponse, DiscardCardObligatedRequest, DiscardCardObligatedResponse)
 from app.utils.websockets_manager import manager
 
@@ -25,11 +25,15 @@ async def obtener_mano(session: AsyncSession,
 async def obtener_mano_simple(session: AsyncSession,
                               game_id: str, 
                               player_id: int) -> list[str]:
-    """Obtiene las cartas de un jugador SIN validaciones de autenticación"""
+    
+    """Correción sobre: Obtiene las cartas de un jugador SIN validaciones de autenticación"""
+    
+    # Validar que la partida existe
     game = await session.get(Game, game_id)
     if not game:
         raise GameError("Partida no encontrada", code=404)
 
+    # Validar que el jugador pertenece a la partida  
     result_player = await session.execute(
         select(Player).where(Player.id == player_id,
                              Player.game_id == game_id)
@@ -38,6 +42,7 @@ async def obtener_mano_simple(session: AsyncSession,
     if not player:
         raise GameError("Jugador no encontrado en la partida", code=404)
 
+    # Obtener la mano del jugador
     result_hand = await session.execute(
         select(Hand).where(Hand.player_id == player_id,
                            Hand.game_id == game_id)
@@ -95,9 +100,15 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
             discarded_cards.append(card_id)
 
         hand.cards = list(hand.cards)
+        # Setear la cantidad de cartas que puede levantar
+        cartas_a_levantar = len(discarded_cards)
+        if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+            game.cartas_por_levantar = {}
+        game.cartas_por_levantar[str(request.player_id)] = cartas_a_levantar
+        
         await session.commit()
-        await session.refresh(hand)
-
+        await session.refresh(game)
+        
         remaining_cards = len(hand.cards)
         remaining_discard = len(game.discard_pile)
 
@@ -108,19 +119,14 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
             "player_name": player.name,
             "card_ids": discarded_cards,
             "cards_discarded_count": len(discarded_cards),
+            "drawn_cards": [],
             "remaining_cards_in_hand": remaining_cards,
             "remaining_in_discard_deck": remaining_discard
         })
 
-        descartadas = len(request.card_ids)
-        if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
-            game.cartas_por_levantar = {}
-        game.cartas_por_levantar[str(request.player_id)] = descartadas
-        game.turn_phase = "discard_and_end_turn"
-        await session.commit()
-
         return DiscardCardResponse(
             card_ids=discarded_cards,
+            drawn_cards=[],
             remaining_cards_in_hand=remaining_cards,
             remaining_in_discard_deck=remaining_discard,
             success=True
@@ -128,7 +134,7 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
 
     except ValueError as e:
         await session.rollback()
-        raise GameError("Error inesperado: carta no encontrada en mano", code=500) from e
+        raise GameError("La carta no está en tu mano o ya fue descartada", code=400) from e
     except Exception as e:
         await session.rollback()
         raise GameError("Error al descartar cartas", code=500) from e

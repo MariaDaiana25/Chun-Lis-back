@@ -4,20 +4,22 @@ import sys
 import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock
+from app.services.exceptions import GameError
 
 from app.models.hand_model import Hand
 from app.models.game_model import Game
 from app.models.player_model import Player
 
 from app.services.hand_service import obtener_mano, obtener_mano_simple
-from app.services.exceptions import GameError
+
 
 
 @pytest.mark.asyncio
 async def test_obtener_mano_success():
-    # Simular una mano con algunas cartas (debe ser lista)
+    # Simular una mano con algunas cartas (como lista)
     mano = Hand(id=1, game_id="game1", player_id=1, cards=["AS", "KH", "2D"])
 
     mock_session = AsyncMock()
@@ -59,7 +61,9 @@ async def test_obtener_mano_simple_success():
     mock_session.execute.side_effect = [mock_player_result, mock_hand_result]
 
     result = await obtener_mano_simple(mock_session, "game1", 1)
+    
     assert result == ["AS", "KH", "2D"]
+
 
 @pytest.mark.asyncio
 async def test_obtener_mano_simple_game_not_found():
@@ -71,6 +75,7 @@ async def test_obtener_mano_simple_game_not_found():
         await obtener_mano_simple(mock_session, "nonexistent", 1)
     assert exc_info.value.code == 404
     assert "Partida no encontrada" in str(exc_info.value)
+
 
 @pytest.mark.asyncio
 async def test_obtener_mano_simple_player_not_found():
@@ -88,6 +93,7 @@ async def test_obtener_mano_simple_player_not_found():
         await obtener_mano_simple(mock_session, "game1", 999)
     assert exc_info.value.code == 404
     assert "Jugador no encontrado en la partida" in str(exc_info.value)
+
 
 @pytest.mark.asyncio
 async def test_obtener_mano_simple_hand_not_found():

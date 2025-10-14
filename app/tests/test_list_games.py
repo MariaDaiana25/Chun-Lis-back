@@ -9,10 +9,10 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+from app.services.exceptions import GameError
 
 from app.services.game_service import list_games_logic
 from app.schemas.schemas import GameStateResponse
-from app.services.exceptions import GameError
 
 
 class MockPlayer:

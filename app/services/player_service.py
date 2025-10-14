@@ -1,8 +1,8 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+from app.services.exceptions import GameError
 from app.models.player_model import Player
 from app.schemas.schemas import PlayerCreate, PlayerResponse
-from app.services.exceptions import GameError  # Importa tu excepción de negocio
 
 async def register_player(player: PlayerCreate, session: AsyncSession) -> PlayerResponse:
     # Check if name already exists
