@@ -454,3 +454,135 @@ async def test_play_set_logic_error_add_to_nonexistent_set():
     with pytest.raises(GameError) as excinfo:
         await play_set_logic(request, session)
     assert "set incompleto" in str(excinfo.value).lower()
+
+# Test: Agregar Ariadne Oliver a un set de otro jugador
+
+@pytest.mark.asyncio
+async def test_play_set_logic_add_ariadne_to_other_player_set():
+    session = AsyncMock()
+    player_id = 2
+    other_player_id = 1
+    game_id = "game-ariadne"
+    initial_hand = ["Ariadne Oliver", "Card1", "Card2", "Card3", "Card4", "Card5"]
+    deck = ["Card6", "Card7", "Card8"]
+
+    # Set de otro jugador (detective)
+    played_sets = [{
+        "player_id": other_player_id,
+        "player_name": "otro",
+        "cards": ["Miss Marple", "Miss Marple", "Miss Marple"],
+        "type": "Miss Marple"
+    }]
+
+    game = MagicMock(spec=Game)
+    game.id = game_id
+    game.status = "started"
+    game.started = True
+    game.played_sets = played_sets.copy()
+    game.deck = deck.copy()
+    game.discard_pile = []
+    game.players = [MagicMock(id=player_id, game_id=game_id), MagicMock(id=other_player_id, game_id=game_id)]
+    hand = MagicMock(spec=Hand)
+    hand.cards = initial_hand.copy()
+    hand.player_id = player_id
+    hand.game_id = game_id
+
+    async def mock_select(statement, *args, **kwargs):
+        class MockScalars:
+            def first(self):
+                if hasattr(statement, "column_descriptions"):
+                    model = statement.column_descriptions[0]["type"]
+                    if model is Game:
+                        return game
+                    elif model is Hand:
+                        return hand
+                return None
+        class Result:
+            def scalars(self):
+                return MockScalars()
+        return Result()
+    session.execute.side_effect = mock_select
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    player = MagicMock(spec=Player)
+    player.id = player_id
+    player.game_id = game_id
+    session.get = AsyncMock(return_value=player)
+
+    request = PlaySetRequest(
+        game_id=game_id,
+        player_id=player_id,
+        card_ids=["Ariadne Oliver"],
+        target_set_index=0
+    )
+
+    response = await play_set_logic(request, session)
+    assert response.success is True
+    assert response.message == "Ariadne añadida al set"
+    assert "Ariadne Oliver" not in response.player_hand
+    assert any("Ariadne Oliver" in s["cards"] for s in response.played_sets)
+
+# Test: Agregar Tommy a un set propio de Tuppence
+@pytest.mark.asyncio
+async def test_play_set_logic_add_tommy_to_own_tuppence_set():
+    session = AsyncMock()
+    player_id = 1
+    game_id = "game-tommy-tuppence"
+    initial_hand = ["Tommy Beresford", "Card1", "Card2", "Card3", "Card4", "Card5"]
+    deck = ["Card6", "Card7", "Card8"]
+
+    # Set propio de Tuppence
+    played_sets = [{
+        "player_id": player_id,
+        "player_name": "yo",
+        "cards": ["Tuppence Beresford", "Tuppence Beresford"],
+        "type": "Tuppence Beresford"
+    }]
+
+    game = MagicMock(spec=Game)
+    game.id = game_id
+    game.status = "started"
+    game.started = True
+    game.played_sets = played_sets.copy()
+    game.deck = deck.copy()
+    game.discard_pile = []
+    game.players = [MagicMock(id=player_id, game_id=game_id)]
+    hand = MagicMock(spec=Hand)
+    hand.cards = initial_hand.copy()
+    hand.player_id = player_id
+    hand.game_id = game_id
+
+    async def mock_select(statement, *args, **kwargs):
+        class MockScalars:
+            def first(self):
+                if hasattr(statement, "column_descriptions"):
+                    model = statement.column_descriptions[0]["type"]
+                    if model is Game:
+                        return game
+                    elif model is Hand:
+                        return hand
+                return None
+        class Result:
+            def scalars(self):
+                return MockScalars()
+        return Result()
+    session.execute.side_effect = mock_select
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    player = MagicMock(spec=Player)
+    player.id = player_id
+    player.game_id = game_id
+    session.get = AsyncMock(return_value=player)
+
+    request = PlaySetRequest(
+        game_id=game_id,
+        player_id=player_id,
+        card_ids=["Tommy Beresford"],
+        target_set_index=0
+    )
+
+    response = await play_set_logic(request, session)
+    assert response.success is True
+    assert response.message == "Cartas añadidas a tu set"
+    assert "Tommy Beresford" not in response.player_hand
+    assert any("Tommy Beresford" in s["cards"] for s in response.played_sets)

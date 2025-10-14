@@ -5,7 +5,7 @@ import random
 def generar_mazo_inicial():
     cartas_cantidades = [
         ("Harley Quin Wildcard", 4),
-        ("Adriane Oliver", 3),
+        ("Ariadne Oliver", 3),
         ("Miss Marple", 3),
         ("Parker Pyne", 3),
         ("Tommy Beresford", 2),
