@@ -29,5 +29,8 @@ async def register_player(player: PlayerCreate, session: AsyncSession) -> Player
         id=new_player.id,
         name=new_player.name,
         birthdate=new_player.birthdate,
-        avatar=new_player.avatar
+        avatar=new_player.avatar,
+        is_in_social_disgrace=False,
+        forever_disgraced=False,
+        revealed_secrets={str(new_player.id): []}
     )
