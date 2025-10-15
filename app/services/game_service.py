@@ -6,19 +6,14 @@ from sqlalchemy.future import select
 from app.schemas.schemas import (
     JoinGameRequest,
     GameStateResponse,
-    StartGameRequest,
-    StartGameResponse,
-    EndTurnRequest,
-    EndTurnResponse,
-    GameCreateRequest,
-    GameCreateResponse,
+    StartGameRequest, StartGameResponse,
+    EndTurnRequest, EndTurnResponse,
+    GameCreateRequest, GameCreateResponse,
     TurnInfoResponse,
-    PassActionRequest,
-    PassActionResponse,
-    GetDeckTopRequest,
-    GetDeckTopResponse,
-    PlaySetResponse,
-    PlaySetRequest
+    PassActionRequest, PassActionResponse,
+    GetDeckTopRequest, GetDeckTopResponse, 
+    PlaySetResponse, PlaySetRequest, 
+    SelectTargetRequest, SelectTargetResponse
 )
 
 from app.models.game_model import Game
@@ -790,3 +785,40 @@ async def get_played_sets_logic(game_id: str, session: AsyncSession) -> dict:
     except Exception as e:
         await session.rollback()
         raise GameError("No se pudo recolectar el historial de sets jugados", code=500) from e
+
+async def select_target_player_logic(request: SelectTargetRequest, session: AsyncSession) -> SelectTargetResponse:
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if not game.started:
+        raise GameError("La partida no ha comenzado", code=400)
+
+    player = await session.get(Player, request.player_id)
+    target = await session.get(Player, request.target_id)
+    if not player or player.game_id != request.game_id:
+        raise GameError("Jugador con ID {player_id} no encontrado", code=404)
+    if not target or target.game_id != request.game_id:
+        raise GameError("Jugador (target) con ID {player_id} no encontrado", code=404)
+    if player.id == target.id:
+        raise GameError("No puedes realizar una acción contra ti", code=400)
+    
+    try:
+        current_turn_player_name = game.turn_order[game.current_turn_index]
+        if player.name != current_turn_player_name:
+            raise GameError("No tienes el turno", code=403)
+        
+        #atributo temporal para recordar la selección
+        game.current_target_player_id = target.id
+        await session.commit()
+        return SelectTargetResponse(succes=True, player_id=player.id, target_id=target.id)
+    
+    except GameError:
+        await session.rollback()
+        raise
+    except Exception as exc:
+        await session.rollback()
+        raise GameError("Error al seleccionar un (jugador) objetivo", code=500) from exc
+
+
