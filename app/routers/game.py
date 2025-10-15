@@ -16,10 +16,10 @@ from app.schemas.schemas import (
     TurnInfoResponse,
     PassActionRequest,
     PassActionResponse,
+    PlaySetRequest,
     GetDeckTopRequest,
-    GetDeckTopResponse,
-    PlaySetRequest  # Added import for PlaySetRequest
-    )
+    GetDeckTopResponse
+)
 
 from app.schemas.deck_schema import DeckResponse
 
@@ -34,7 +34,8 @@ from app.services.game_service import (
     get_turn_info_logic,
     finish_game_logic,
     pass_action_logic,
-    play_set_logic  # Added missing import
+    play_set_logic,  # Added missing import
+    get_played_sets_logic
     )
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
@@ -175,6 +176,8 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
         manager.disconnect(game_id, websocket)
         logging.info(f"Limpieza de WebSocket completada para {name}")
 
+    
+
 @router.get("/get-deck-top", response_model=GetDeckTopResponse, status_code=status.HTTP_200_OK)
 async def get_deck_top_cards(
     game_id: str, 
@@ -199,5 +202,13 @@ async def get_deck_top_cards(
         raise GameError("Jugador no está en la partida", code=404)
     try:
         return await get_deck_top_cards_logic(GetDeckTopRequest(player_id=player_id, game_id=game_id), session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+    
+
+@router.get("/{game_id}/sets", status_code=status.HTTP_200_OK)
+async def get_played_sets(game_id: str, session: AsyncSession = Depends(get_session)):
+    try:
+        return await get_played_sets_logic(game_id, session)
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))

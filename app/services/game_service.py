@@ -18,8 +18,9 @@ from app.schemas.schemas import (
     GetDeckTopRequest,
     GetDeckTopResponse,
     PlaySetResponse,
-    PlaySetRequest  # Added import for PlaySetRequest
+    PlaySetRequest
 )
+
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -564,6 +565,7 @@ async def get_deck_top_cards_logic(request: GetDeckTopRequest, session: AsyncSes
     return GetDeckTopResponse(top_cards=top_cards)
 
 
+
 async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> PlaySetResponse:
     """Procesa la jugada de un set: crear nuevo set o añadir a uno existente.
 
@@ -765,3 +767,26 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
     except Exception as exc:
         await session.rollback()
         raise GameError("Error al procesar jugada de set", code=500) from exc
+
+
+
+async def get_played_sets_logic(game_id: str, session: AsyncSession) -> dict:
+    result = await session.execute(select(Game).where(Game.id == game_id))
+    game = result.scalars().first()
+    
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    
+    played_sets = []
+    
+    try: 
+        played_sets = game.played_sets
+        
+        return {
+            "game_id": game_id,
+            "played_sets": played_sets
+        }
+        
+    except Exception as e:
+        await session.rollback()
+        raise GameError("No se pudo recolectar el historial de sets jugados", code=500) from e
