@@ -111,7 +111,6 @@ class TurnInfoResponse(BaseModel):
 
 
 class GetDeckTopRequest(BaseModel):
-    player_id: int
     game_id: str
 
 class GetDeckTopResponse(BaseModel):
