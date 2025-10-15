@@ -32,6 +32,9 @@ class MockGame:
         self.started = started
         self.max_players = max_players
         self.players = []
+        self.deck = []
+        self.draft_deck = []
+        self.discard_pile = []
 
 
 @pytest.mark.asyncio
@@ -62,17 +65,22 @@ async def test_start_game_success():
     with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock):
         response = await start_game_logic("game1", request, mock_session)
 
-        assert response.id == "game1"
-        assert response.started is True
-        assert response.max_players == 4
-        assert len(response.players) == 3
-        assert "Ana" in response.players
-        assert "Bruno" in response.players
-        assert "Carlos" in response.players
-        assert len(response.turn_order) == 3
-        assert game.started is True
-        assert mock_session.add.call_count == 3, "Debería crear 3 manos (una por jugador)"
-        mock_session.commit.assert_awaited()
+    assert response.id == "game1"
+    assert response.started is True
+    assert response.max_players == 4
+    assert len(response.players) == 3
+    assert "Ana" in response.players
+    assert "Bruno" in response.players
+    assert "Carlos" in response.players
+    assert len(response.turn_order) == 3
+    assert game.started is True
+    assert mock_session.add.call_count == 3, "Debería crear 3 manos (una por jugador)"
+    mock_session.commit.assert_awaited()
+    # Validar draft y descarte
+    assert isinstance(game.draft_deck, list)
+    assert isinstance(game.discard_pile, list)
+    assert len(game.draft_deck) == 3, "El draft debe tener 3 cartas al iniciar la partida"
+    assert len(game.discard_pile) == 1, "El descarte debe tener 1 carta al iniciar la partida"
 
 
 @pytest.mark.asyncio
@@ -279,8 +287,10 @@ async def test_start_game_with_maximum_players():
         MockPlayer(id=5, name="Eduardo", birthdate=date(1988, 11, 25)),
         MockPlayer(id=6, name="Fernanda", birthdate=date(1997, 2, 14))
     ]
+    # Asegurar que el mazo tenga suficientes cartas para repartir (6 jugadores x 6 cartas + 3 draft + 1 descarte = 40 mínimo)
+    game.deck = [f"Card{i}" for i in range(1, 50)]
     request = StartGameRequest(host_id=3)  # Carlos es el host
-    
+
     mock_session = AsyncMock()
     mock_session.add = MagicMock()
     mock_session.commit = AsyncMock()
@@ -296,8 +306,7 @@ async def test_start_game_with_maximum_players():
     # El primer execute es para la partida, los siguientes para las manos
     mock_session.execute.side_effect = [
         mock_result_game,
-        mock_result_hand, mock_result_hand, mock_result_hand,
-        mock_result_hand, mock_result_hand, mock_result_hand
+        *[mock_result_hand for _ in range(6)]
     ]
 
     with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock):
@@ -307,3 +316,8 @@ async def test_start_game_with_maximum_players():
         assert len(response.turn_order) == 6
         assert "Carlos" in response.players
         assert mock_session.add.call_count == 6
+        # Validar draft y descarte
+        assert isinstance(game.draft_deck, list)
+        assert isinstance(game.discard_pile, list)
+        assert len(game.draft_deck) == 3, "El draft debe tener 3 cartas al iniciar la partida"
+        assert len(game.discard_pile) == 1, "El descarte debe tener 1 carta al iniciar la partida"

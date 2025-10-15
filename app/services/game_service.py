@@ -278,6 +278,19 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         mazo_final = [c for c in mazo_principal if c not in cartas_repartidas and c != "Murderer Escapes!"]
         mazo_final.append("Murderer Escapes!")
 
+        # --- INICIALIZACIÓN DE DESCARTE Y DRAFT SEGÚN LAS REGLAS ---
+        # mazo_final es el mazo principal listo para jugar
+        # 1. Tomar la carta superior para el descarte
+        discard_pile = []
+        draft_deck = []
+        if len(mazo_final) < 4:
+            raise GameError("No hay suficientes cartas para iniciar el juego (mazo muy pequeño)", code=500)
+        # Tomar la carta superior para el descarte
+        discard_pile.append(mazo_final.pop(0))
+        # Tomar las siguientes 3 cartas para el draft
+        for _ in range(3):
+            draft_deck.append(mazo_final.pop(0))
+
         for player in jugadores:
             result_hand = await session.execute(
                 select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id)
@@ -290,19 +303,21 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                 new_hand = Hand(player_id=player.id, game_id=game_id, cards=cartas_a_repartir)
                 session.add(new_hand)
 
-        game.deck = mazo_principal_copia
+        # Asignar los mazos y pilas al juego
+        game.deck = mazo_final
+        game.draft_deck = draft_deck
+        game.discard_pile = discard_pile
         game.secretos_por_jugador = secretos_por_jugador
 
-        
         await session.commit()
-        
+
         await manager.broadcast(game_id, {
             "event": "game_started",
             "game_id": game_id,
             "turn_order": turn_order,
             "players": [p.name for p in game.players]
         })
-        
+
         return StartGameResponse(
             id=game.id,
             started=game.started,
@@ -555,13 +570,38 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
     
 
 
-async def get_deck_top_cards_logic(request: GetDeckTopRequest, session: AsyncSession)->GetDeckTopResponse:
+async def get_deck_top_cards_logic(
+    request: GetDeckTopRequest,
+    session: AsyncSession
+) -> GetDeckTopResponse:
+    """
+    Devuelve las 3 cartas del tope del mazo draft (públicas).
+    Si el draft_deck aún no existe o está vacío, se inicializa
+    con las primeras 3 cartas del mazo principal.
+    """
+    # 1) Cargar partida
     result = await session.execute(select(Game).where(Game.id == request.game_id))
-    game = result.scalars().first()
-    if (len(game.draft_deck) > 3):
-        top_cards = list(game.draft_deck)[:3]
-    else:
-        top_cards = list(game.draft_deck)[:len(game.draft_deck)]
+    game: Game | None = result.scalars().first()
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+
+    # 2) Validaciones defensivas
+    full_deck: list = list(game.deck or [])
+    draft_deck: list = list(game.draft_deck or [])
+
+    # 3) Inicializar draft si está vacío
+    if len(draft_deck) == 0:
+        if len(full_deck) == 0:
+            raise GameError("El mazo principal está vacío", code=400)
+
+        top_cards = full_deck[:3]
+        game.draft_deck = top_cards
+        await session.commit()
+        await session.refresh(game)
+        return GetDeckTopResponse(top_cards=top_cards)
+
+    # 4) Si ya hay draft, devolver hasta 3 cartas
+    top_cards = draft_deck[:3]
     return GetDeckTopResponse(top_cards=top_cards)
 
 
