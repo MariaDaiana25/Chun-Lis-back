@@ -36,10 +36,9 @@ from app.services.game_service import (
     get_turn_info_logic,
     finish_game_logic,
     pass_action_logic,
-    steal_set_logic
+    steal_set_logic,
     play_set_logic  # Added missing import
     )
-from app.services.game_service import play_set_logic
 from app.services.exceptions import GameError
 from fastapi.responses import JSONResponse
 from app.utils.websockets_manager import manager

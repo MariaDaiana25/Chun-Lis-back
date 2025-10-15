@@ -746,6 +746,12 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
     if not player or player.game_id != game_id:
         raise GameError("Jugador no está en la partida", code=404)
 
+    # 2.1. Validar que el jugador tenga la carta 'Another Victim' en su mano
+    result_hand = await session.execute(select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id))
+    hand = result_hand.scalars().first()
+    if not hand or 'Another Victim' not in hand.cards:
+        raise GameError("Debes jugar la carta 'Another Victim' para robar un set", code=400)
+
     # 3. Validar jugador objetivo
     target_player = await session.get(Player, request.target_player_id)
     if not target_player or target_player.game_id != game_id:
@@ -763,27 +769,58 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
     if target_set.get('player_id') != target_player.id:
         raise GameError("El set no pertenece al jugador objetivo", code=400)
 
-    # 5. Validar reglas específicas para robar (falta revisar las reglas del juego si hay algo especifico)
-    # Por ejemplo: ¿el jugador que roba debe cumplir alguna condición?
+    # 5. Validar reglas específicas para robar
+    # El jugador debe jugar la carta 'Another Victim' (ya validado arriba)
 
     # 6. Pasarle el set al jugador que roba
+
     target_set['player_id'] = player.id
     target_set['player_name'] = player.name
     target_set['stolen_from'] = target_player.id
     target_set['stolen_at'] = datetime.utcnow().isoformat() + "Z"
+    # Marcar el set como no usable hasta el siguiente turno del jugador que roba
+    # Se asume que el juego tiene un current_turn_index y turn_order
+
+    if hasattr(game, 'current_turn_index') and hasattr(game, 'turn_order'):
+        # El set solo se podrá usar a partir del próximo turno del jugador que roba
+        # Se guarda el índice del siguiente turno del jugador
+
+        if 'usable_from_turn' not in target_set:
+            target_set['usable_from_turn'] = None
+
+        # Buscar el índice del jugador en el orden de turnos
+        player_name = player.name
+        turn_order = game.turn_order
+        current_turn_index = game.current_turn_index
+
+        # Buscar el próximo turno de este jugador
+        player_indices = [i for i, n in enumerate(turn_order) if n == player_name]
+        if player_indices:
+
+            # Busca el próximo turno de este jugador
+            next_turn = None
+            for idx in player_indices:
+                if idx > current_turn_index:
+                    next_turn = idx
+                    break
+            if next_turn is None:
+                next_turn = player_indices[0]  # Si no hay un turno posterior, se usa el primer turno de este jugador.
+            target_set['usable_from_turn'] = next_turn
+        else:
+            target_set['usable_from_turn'] = None
+    else:
+        target_set['usable_from_turn'] = None
+
+    # Sacamos la carta 'Another Victim' de la mano del jugador
+    hand.cards.remove('Another Victim')
 
     try:
         await session.commit()
-
     except Exception:
         await session.rollback()
         raise GameError("Error al robar el set", code=500)
 
-        # 7. Obtener mano actualizada del jugador
-    result_hand = await session.execute(select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id))
-    hand = result_hand.scalars().first()
     player_hand = hand.cards if hand else []
-
 
     await manager.broadcast(game_id, {
         "event": "set_stolen",
