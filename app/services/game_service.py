@@ -574,6 +574,7 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
     - Puedes añadir cartas del mismo tipo a tus propios sets.
     - Solo la carta 'Ariadne Oliver' puede añadirse a sets de otros jugadores.
     """
+
     # Cargar partida y validaciones básicas
     result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
     game = result.scalars().first()
@@ -585,6 +586,13 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
     player = await session.get(Player, request.player_id)
     if not player or player.game_id != request.game_id:
         raise GameError("Jugador no está en la partida", code=404)
+
+    # Validar que sea el turno del jugador
+    if not game.turn_order or len(game.turn_order) == 0:
+        raise GameError("Orden de turnos no establecido", code=400)
+    current_player_name = game.turn_order[game.current_turn_index]
+    if player.name != current_player_name:
+        raise GameError("No es tu turno", code=403)
 
     # Obtener mano
     result_hand = await session.execute(select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id))
