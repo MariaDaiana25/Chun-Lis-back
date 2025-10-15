@@ -15,14 +15,13 @@ from app.schemas.schemas import (
     TurnInfoResponse,
     PassActionRequest,
     PassActionResponse,
+    GetDeckTopRequest,
+    GetDeckTopResponse,
     PlaySetRequest,
     PlaySetResponse,
     StealSetRequest,
-    StealSetResponse,
-    GetDeckTopRequest,
-    GetDeckTopResponse
+    StealSetResponse
     )
-
 from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
@@ -239,13 +238,28 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         secretos_por_jugador = {}
         mazo_secretos_copia = mazo_secretos.copy()
         for player in jugadores:
-            secretos = []
-            i = 0
-            while i < CARTAS_SECRETOS and mazo_secretos_copia:
-                carta = mazo_secretos_copia.pop(0)
-                secretos.append(carta)
-                i += 1
-            secretos_por_jugador[player.id] = secretos
+                secretos = []
+                i = 0
+                while i < CARTAS_SECRETOS and mazo_secretos_copia:
+                    carta = mazo_secretos_copia.pop(0)
+                    secretos.append(carta)
+                    i += 1
+                secretos_por_jugador[player.id] = secretos
+
+        # Verificar y asignar asesino si no fue entregado
+        asesino_entregado = False
+        for secretos in secretos_por_jugador.values():
+            if "You're the Murderer!!" in secretos:
+                asesino_entregado = True
+                break
+        if not asesino_entregado:
+            # Buscar jugador con menos secretos especiales y asignar asesino
+            jugador_objetivo = min(secretos_por_jugador, key=lambda k: sum(1 for s in secretos_por_jugador[k] if s != "Secret"))
+            # Reemplazar una carta "Secret" por el asesino
+            for idx, carta in enumerate(secretos_por_jugador[jugador_objetivo]):
+                if carta == "Secret":
+                    secretos_por_jugador[jugador_objetivo][idx] = "You're the Murderer!!"
+                    break
 
         # Repartir cartas iniciales desde el mazo principal
         mazo_principal_copia = [c for c in mazo_principal if c != "Murderer Escapes!"]
@@ -265,6 +279,19 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         mazo_final = [c for c in mazo_principal if c not in cartas_repartidas and c != "Murderer Escapes!"]
         mazo_final.append("Murderer Escapes!")
 
+        # --- INICIALIZACIÓN DE DESCARTE Y DRAFT SEGÚN LAS REGLAS ---
+        # mazo_final es el mazo principal listo para jugar
+        # 1. Tomar la carta superior para el descarte
+        discard_pile = []
+        draft_deck = []
+        if len(mazo_final) < 4:
+            raise GameError("No hay suficientes cartas para iniciar el juego (mazo muy pequeño)", code=500)
+        # Tomar la carta superior para el descarte
+        discard_pile.append(mazo_final.pop(0))
+        # Tomar las siguientes 3 cartas para el draft
+        for _ in range(3):
+            draft_deck.append(mazo_final.pop(0))
+
         for player in jugadores:
             result_hand = await session.execute(
                 select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id)
@@ -277,19 +304,21 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                 new_hand = Hand(player_id=player.id, game_id=game_id, cards=cartas_a_repartir)
                 session.add(new_hand)
 
-        game.deck = mazo_principal_copia
+        # Asignar los mazos y pilas al juego
+        game.deck = mazo_final
+        game.draft_deck = draft_deck
+        game.discard_pile = discard_pile
         game.secretos_por_jugador = secretos_por_jugador
 
-        
         await session.commit()
-        
+
         await manager.broadcast(game_id, {
             "event": "game_started",
             "game_id": game_id,
             "turn_order": turn_order,
             "players": [p.name for p in game.players]
         })
-        
+
         return StartGameResponse(
             id=game.id,
             started=game.started,
@@ -499,30 +528,80 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
         raise GameError("Partida no encontrada", code=404)
 
     # 2. Verificar si el mazo está vacío
+    if len(game.deck) != 0:
+        raise GameError("La partida no puede finalizar porque el mazo aún tiene cartas.", code=400)
     if len(game.deck) == 0:
-        print("DEBUG deck:", game.deck)
-        print("DEBUG discard_pile:", game.discard_pile)
-        print("DEBUG secretos_por_jugador:", game.secretos_por_jugador)
-        # Por reglas, la carta visible al vaciar el mazo es siempre 'Murderer Escapes!'
+
+        # Determinar ganador según las reglas del juego
         asesino_nombre = None
         for player_id, secretos in game.secretos_por_jugador.items():
             if "You're the Murderer!!" in secretos:
                 asesino = await session.get(Player, player_id)
                 asesino_nombre = asesino.name if asesino else None
                 break
-        game.finished = True
+
+
+
+        # Desvincular jugadores de la partida
+        result_players = await session.execute(select(Player).where(Player.game_id == game_id))
+        players = result_players.scalars().all()
+        for player in players:
+            player.game_id = None
+
+
+        # Eliminar manos asociadas a la partida
+        result_hands = await session.execute(select(Hand).where(Hand.game_id == game_id))
+        hands = result_hands.scalars().all()
+        for hand in hands:
+            await session.delete(hand)
+
+        # Se asegura que los cambios se reflejen antes de eliminar la partida
+        await session.flush()
+
+        # Eliminar la partida de la base de datos
+        await session.delete(game)
         await session.commit()
-        return {"winner": asesino_nombre, "reason": "The Murderer Escapes!"}
+        return {
+            "success": True,
+            "winner": asesino_nombre,
+            "reason": "The Murderer Escapes!",
+            "message": f"Partida finalizada. Ganador: {asesino_nombre if asesino_nombre else 'Desconocido'}"
+        }
     
 
 
-async def get_deck_top_cards_logic(request: GetDeckTopRequest, session: AsyncSession)->GetDeckTopResponse:
+async def get_deck_top_cards_logic(
+    request: GetDeckTopRequest,
+    session: AsyncSession
+) -> GetDeckTopResponse:
+    """
+    Devuelve las 3 cartas del tope del mazo draft (públicas).
+    Si el draft_deck aún no existe o está vacío, se inicializa
+    con las primeras 3 cartas del mazo principal.
+    """
+    # 1) Cargar partida
     result = await session.execute(select(Game).where(Game.id == request.game_id))
-    game = result.scalars().first()
-    if (len(game.deck) > 3):
-        top_cards = list(game.deck)[:3]
-    else:
-        top_cards = list(game.deck)[:len(game.deck)]
+    game: Game | None = result.scalars().first()
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+
+    # 2) Validaciones defensivas
+    full_deck: list = list(game.deck or [])
+    draft_deck: list = list(game.draft_deck or [])
+
+    # 3) Inicializar draft si está vacío
+    if len(draft_deck) == 0:
+        if len(full_deck) == 0:
+            raise GameError("El mazo principal está vacío", code=400)
+
+        top_cards = full_deck[:3]
+        game.draft_deck = top_cards
+        await session.commit()
+        await session.refresh(game)
+        return GetDeckTopResponse(top_cards=top_cards)
+
+    # 4) Si ya hay draft, devolver hasta 3 cartas
+    top_cards = draft_deck[:3]
     return GetDeckTopResponse(top_cards=top_cards)
 
 
@@ -729,6 +808,28 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
         raise GameError("Error al procesar jugada de set", code=500) from exc
 
 
+async def get_played_sets_logic(game_id: str, session: AsyncSession) -> dict:
+    result = await session.execute(select(Game).where(Game.id == game_id))
+    game = result.scalars().first()
+    
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    
+    played_sets = []
+    
+    try: 
+        played_sets = game.played_sets
+        
+        return {
+            "game_id": game_id,
+            "played_sets": played_sets
+        }
+        
+    except Exception as e:
+        await session.rollback()
+        raise GameError("No se pudo recolectar el historial de sets jugados", code=500) from e
+    
+
 async def steal_set_logic(game_id: str, request: StealSetRequest, session: AsyncSession) -> StealSetResponse:
     """
     Permite a un jugador robar un set jugado por otro jugador, validando reglas y actualizando el estado de la partida.
@@ -838,4 +939,3 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
         played_sets=game.played_sets,
         player_hand=player_hand
     )
-

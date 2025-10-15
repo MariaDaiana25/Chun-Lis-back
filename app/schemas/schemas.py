@@ -28,6 +28,15 @@ class PlayerCreate(BaseModel):
     birthdate: date
     avatar: str | None = None
 
+
+# Esquema para listar jugadores (incluye game_id)
+class PlayerSchema(BaseModel):
+    id: int
+    name: str
+    birthdate: date
+    avatar: str | None = None
+    game_id: str | None = None
+
 class PlayerResponse(BaseModel):
     id: int
     name: str
@@ -102,12 +111,13 @@ class TurnInfoResponse(BaseModel):
 
 
 class GetDeckTopRequest(BaseModel):
-    player_id: int
     game_id: str
 
 class GetDeckTopResponse(BaseModel):
     top_cards: list[str]
     
+
+
 class PlaySetRequest(BaseModel):
     player_id: int
     game_id: str | None = None
@@ -127,9 +137,9 @@ class StealSetRequest(BaseModel):
     target_player_id: int  # ID del jugador al que se le roba
     set_index: int  # Índice del set a robar (en game.played_sets)
 
+
 class StealSetResponse(BaseModel):
     success: bool
     message: str
     played_sets: list[dict] | None = None
     player_hand: list[str] | None = None
-
