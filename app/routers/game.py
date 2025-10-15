@@ -139,6 +139,8 @@ async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)
         raise HTTPException(status_code=e.code, detail=str(e))
 
 # 11. Jugar set
+
+# 11. Jugar set
 @router.post("/{game_id}/play/set", status_code=status.HTTP_200_OK)
 async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession = Depends(get_session)):
     """Jugar un set de cartas."""
@@ -146,7 +148,6 @@ async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession 
         request.game_id = game_id
         return await play_set_logic(request, session)
     except GameError as e:
-       
         if getattr(e, "data", None):
             content = {"message": str(e)}
             try:
@@ -157,6 +158,32 @@ async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession 
         raise HTTPException(status_code=e.code, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+
+# Endpoint especial para agregar Ariadne Oliver a un set de otro jugador
+@router.post("/{game_id}/play/ariadne", status_code=status.HTTP_200_OK)
+async def play_ariadne(game_id: str, request: PlaySetRequest, session: AsyncSession = Depends(get_session)):
+    """Agregar Ariadne Oliver a un set de otro jugador (endpoint dedicado para el front)."""
+    try:
+        request.game_id = game_id
+        # Forzar que solo se pueda usar para Ariadne Oliver
+        if not request.card_ids or len(request.card_ids) != 1 or request.card_ids[0] != "Ariadne Oliver":
+            raise HTTPException(status_code=400, detail="Este endpoint solo permite agregar Ariadne Oliver a un set ajeno.")
+        return await play_set_logic(request, session)
+    except GameError as e:
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 
 # 10. Websocket
 @router.websocket("/ws/{game_id}")
