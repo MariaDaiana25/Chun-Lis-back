@@ -616,6 +616,7 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
     - Puedes añadir cartas del mismo tipo a tus propios sets.
     - Solo la carta 'Ariadne Oliver' puede añadirse a sets de otros jugadores.
     """
+
     # Cargar partida y validaciones básicas
     result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
     game = result.scalars().first()
@@ -627,6 +628,13 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
     player = await session.get(Player, request.player_id)
     if not player or player.game_id != request.game_id:
         raise GameError("Jugador no está en la partida", code=404)
+
+    # Validar que sea el turno del jugador
+    if not game.turn_order or len(game.turn_order) == 0:
+        raise GameError("Orden de turnos no establecido", code=400)
+    current_player_name = game.turn_order[game.current_turn_index]
+    if player.name != current_player_name:
+        raise GameError("No es tu turno", code=403)
 
     # Obtener mano
     result_hand = await session.execute(select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id))
@@ -713,7 +721,7 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
         # Añadir a set existente
         if not hasattr(game, 'played_sets') or not game.played_sets:
-            # Devolver snapshot para que el cliente pueda sincronizar su estado
+            # Devuelve el estado actual de los sets para sincronización del jugador
             raise GameError("No hay sets en la mesa para añadir", code=409, data={"played_sets": game.played_sets or []})
         if target_idx < 0 or target_idx >= len(game.played_sets):
             # Índice desactualizado: incluir estado actual de played_sets
@@ -727,10 +735,17 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
         if jokers:
             raise GameError("No se pueden añadir comodines a sets existentes", code=400)
 
-        # Añadir a propio set
+
+        # Añadir a set propio
         if target_owner == player.id:
-            if any(c != target_type for c in non_jokers):
-                raise GameError("Solo puedes añadir cartas del mismo tipo a tu set", code=400)
+            # Permitir detectives originales del mismo tipo, o Tommy/Tuppence a su propio set
+            valid_types = [target_type]
+            if target_type == "Tommy Beresford":
+                valid_types.append("Tuppence Beresford")
+            if target_type == "Tuppence Beresford":
+                valid_types.append("Tommy Beresford")
+            if any(c not in valid_types for c in non_jokers):
+                raise GameError("Solo puedes añadir detectives originales del mismo tipo (o Tommy/Tuppence entre sí) a tu set", code=400)
 
             for c in request.card_ids:
                 hand.cards.remove(c)
@@ -775,29 +790,62 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
             return PlaySetResponse(success=True, message="Cartas añadidas a tu set", player_hand=hand.cards, played_sets=game.played_sets)
 
-        # Añadir a set de otro jugador
-        # if target_owner != player.id:
-        #     if len(request.card_ids) != 1 or request.card_ids[0] != ARIADNE:
-        #         raise GameError("Solo puedes añadir una carta 'Ariadne Oliver' a un set de otro jugador", code=400)
-        #
-        #     hand.cards.remove(ARIADNE)
-        #     game.discard_pile.append(ARIADNE)
-        #     target_set['cards'].append(ARIADNE)
-        #     target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
-        #     await session.commit()
-        #     await session.refresh(hand)
-        #
-        #     await manager.broadcast(request.game_id, {
-        #         "event": "set_added_by_ariadne",
-        #         "game_id": request.game_id,
-        #         "player_id": player.id,
-        #         "player_name": player.name,
-        #         "target_set_index": target_idx,
-        #         "cards": [ARIADNE],
-        #         "action": "add_ariadne_to_other"
-        #     })
-        #
-        #     return PlaySetResponse(success=True, message="Ariadne añadida al set", player_hand=hand.cards, played_sets=game.played_sets)
+        # Añadir a set de otro jugador (solo Ariadne Oliver)
+        ARIADNE = "Ariadne Oliver"
+        if target_owner != player.id:
+            if len(request.card_ids) != 1 or non_jokers[0] != ARIADNE:
+                raise GameError("Solo puedes añadir una carta 'Ariadne Oliver' a un set de otro jugador", code=400)
+            
+            # Sin comodines
+            if jokers:
+                raise GameError("No se pueden añadir comodines a sets existentes", code=400)
+            # Solo a sets de detectives (no permitir a sets de otro tipo si existieran)
+            detective_types = [
+                "Hercule Poirot", "Miss Marple", "Mr Satterthwaite", "Parker Pyne",
+                "Lady Eileen 'Bundle' Brent", "Tommy Beresford", "Tuppence Beresford"
+            ]
+            if target_type not in detective_types:
+                raise GameError("Solo puedes añadir Ariadne Oliver a sets de detectives", code=400)
+
+            hand.cards.remove(ARIADNE)
+            game.discard_pile.append(ARIADNE)
+            target_set['cards'].append(ARIADNE)
+            target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
+            try:
+                await session.commit()
+                await session.refresh(hand)
+            except Exception:
+                await session.rollback()
+                raise
+
+            needed = 6 - len(hand.cards)
+            if needed > 0:
+                drawn = []
+                remaining = getattr(game, 'deck', []) or []
+                i = 0
+                while i < needed and remaining:
+                    drawn.append(remaining.pop(0))
+                    i += 1
+                hand.cards.extend(drawn)
+                game.deck = remaining
+                try:
+                    await session.commit()
+                    await session.refresh(hand)
+                except Exception:
+                    await session.rollback()
+                    raise
+
+            await manager.broadcast(request.game_id, {
+                "event": "set_added_by_ariadne",
+                "game_id": request.game_id,
+                "player_id": player.id,
+                "player_name": player.name,
+                "target_set_index": target_idx,
+                "cards": [ARIADNE],
+                "action": "add_ariadne_to_other"
+            })
+
+            return PlaySetResponse(success=True, message="Ariadne añadida al set", player_hand=hand.cards, played_sets=game.played_sets)
 
         raise GameError("Operación de añadir a set no permitida", code=400)
 
