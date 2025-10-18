@@ -703,7 +703,6 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
             for c in request.card_ids:
                 hand.cards.remove(c)
-                game.discard_pile.append(c)
 
             if not hasattr(game, 'played_sets') or game.played_sets is None:
                 game.played_sets = []
@@ -776,7 +775,6 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
             for c in request.card_ids:
                 hand.cards.remove(c)
-                game.discard_pile.append(c)
                 target_set['cards'].append(c)
 
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
@@ -835,7 +833,6 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                 raise GameError("Solo puedes añadir Ariadne Oliver a sets de detectives", code=400)
 
             hand.cards.remove(ARIADNE)
-            game.discard_pile.append(ARIADNE)
             target_set['cards'].append(ARIADNE)
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
             try:
