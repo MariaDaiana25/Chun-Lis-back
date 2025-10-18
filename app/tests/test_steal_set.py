@@ -28,13 +28,14 @@ async def test_steal_set_logic_success():
 	game.id = game_id
 	game.started = True
 	game.played_sets = played_sets
-	game.current_turn_index = 0
 	game.turn_order = ["juan", "ana"]
     
 	player = MagicMock(spec=Player)
 	player.id = player_id
 	player.name = "ana"
 	player.game_id = game_id
+	game.current_turn_index = game.turn_order.index(player.name)
+	game.turn_phase = "main_action"
 	
 	target_player = MagicMock(spec=Player)
 	target_player.id = target_player_id
@@ -87,10 +88,20 @@ async def test_steal_set_logic_success():
 	)
 
 	response = await steal_set_logic(game_id, request, session)
+	# Éxito en la operación
 	assert response.success is True
-	assert response.message == "Set robado correctamente"
+	assert "Set robado" in response.message
+	# El set ahora pertenece al jugador que robó
 	assert response.played_sets[0]["player_id"] == player_id
-	assert "Another Victim" not in response.player_hand
+	# Metadata añadida por la operación
+	assert response.played_sets[0].get("stolen") is True
+	assert response.played_sets[0].get("stolen_from") == target_player_id
+	assert response.played_sets[0].get("stolen_from_name") == "juan"
+	assert response.played_sets[0].get("usable_from_turn") is not None
+	# Se registró la carta jugada en table_cards para que la UI la muestre
+	assert hasattr(game, 'table_cards') and any(tc.get('card') == 'Another Victim' and tc.get('player_id') == player_id for tc in game.table_cards)
+	# La mano perdió una ocurrencia de 'Another Victim'
+	assert response.player_hand.count('Another Victim') == 0
 
 
 # Test en caso de error: cuando el jugador no tiene la carta "Another Victim"
@@ -113,13 +124,14 @@ async def test_steal_set_logic_no_another_victim():
 	game.id = game_id
 	game.started = True
 	game.played_sets = played_sets
-	game.current_turn_index = 0
 	game.turn_order = ["juan", "ana"]
-	
+    
 	player = MagicMock(spec=Player)
 	player.id = player_id
 	player.name = "ana"
 	player.game_id = game_id
+	game.current_turn_index = game.turn_order.index(player.name)
+	game.turn_phase = "main_action"
 	
 	target_player = MagicMock(spec=Player)
 	target_player.id = target_player_id
@@ -187,13 +199,14 @@ async def test_steal_set_logic_set_index_out_of_range():
 	game.id = game_id
 	game.started = True
 	game.played_sets = played_sets
-	game.current_turn_index = 0
 	game.turn_order = ["juan", "ana"]
-	
+    
 	player = MagicMock(spec=Player)
 	player.id = player_id
 	player.name = "ana"
 	player.game_id = game_id
+	game.current_turn_index = game.turn_order.index(player.name)
+	game.turn_phase = "main_action"
 	
 	target_player = MagicMock(spec=Player)
 	target_player.id = target_player_id
@@ -261,13 +274,14 @@ async def test_steal_set_logic_steal_own_set():
 	game.id = game_id
 	game.started = True
 	game.played_sets = played_sets
-	game.current_turn_index = 0
 	game.turn_order = ["juan", "ana"]
-	
+    
 	player = MagicMock(spec=Player)
 	player.id = player_id
 	player.name = "ana"
 	player.game_id = game_id
+	game.current_turn_index = game.turn_order.index(player.name)
+	game.turn_phase = "main_action"
 	
 	hand = MagicMock(spec=Hand)
 	hand.cards = ["Another Victim", "Card1"]

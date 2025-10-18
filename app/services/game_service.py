@@ -366,12 +366,40 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
     hand = result_hand.scalars().first()
     if not hand:
         raise GameError("Mano no encontrada", code=404)
-    if not hasattr(game, "discard_pile") or not game.discard_pile:
+    # Permitir terminar el turno si hay cartas en el descarte o si el jugador jugó cartas visibles en la mesa
+    # (por ejemplo, "Another Victim" queda en `game.table_cards`).
+    player_table_cards = []
+    if hasattr(game, 'table_cards') and game.table_cards:
+        # Filtrar las entradas de la mesa que fueron jugadas por este jugador
+        player_table_cards = [tc for tc in game.table_cards if tc.get('player_id') == player.id]
+
+    if (not hasattr(game, "discard_pile") or not game.discard_pile) and not player_table_cards:
         raise GameError("Debes descartar al menos una carta antes de pasar el turno.", code=400)
 
     try:
-        # Actualiza el campo jugador_con_turno, o sea al siguiente jugador.
+    # Antes de terminar el turno, movemos al descarte las cartas que el jugador dejó visibles
+    # en la mesa (por ejemplo, la 'Another Victim' que se muestra en `game.table_cards`).
+    # De esta forma la carta queda visible mientras el jugador sigue en su turno y, al finalizar,
+    # pasa al `discard_pile` para mantener la coherencia del flujo de juego.
+        
+        if player_table_cards:
+            if not hasattr(game, 'discard_pile') or game.discard_pile is None:
+                game.discard_pile = []
+            for tc in player_table_cards:
+                # Si la entrada tiene sólo el nombre de la carta, la agregamos; si tiene estructura más rica,
+                # intentamos extraer la propiedad 'card'.
 
+                card_name = tc.get('card') if isinstance(tc, dict) else None
+                if card_name:
+                    game.discard_pile.append(card_name)
+                # Remover la entrada de table_cards
+                try:
+                    game.table_cards.remove(tc)
+                except ValueError:
+                    # Si no está (race), ignorar
+                    pass
+
+        # Actualiza el índice de turno al siguiente jugador
         game.current_turn_index = (game.current_turn_index + 1) % len(game.turn_order)  # esto %(módulo) hace que cuando llegue al final, vuelva al principio.
         next_player_name = game.turn_order[game.current_turn_index]
 
@@ -847,6 +875,16 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
     if not player or player.game_id != game_id:
         raise GameError("Jugador no está en la partida", code=404)
 
+    # 2.2. Validar que se ejecute durante el turno del jugador y en la fase correcta
+    if hasattr(game, 'turn_order') and hasattr(game, 'current_turn_index'):
+        current_player_name = game.turn_order[game.current_turn_index]
+        if player.name != current_player_name:
+            raise GameError(f"No es tu turno para jugar 'Another Victim' (turno actual: {current_player_name})", code=403)
+        # Requerir que se juegue en la fase principal (consistente con otras acciones)
+        current_phase = getattr(game, 'turn_phase', None)
+        if current_phase != "main_action":
+            raise GameError(f"La carta 'Another Victim' debe jugarse durante tu acción principal (fase actual: {current_phase})", code=400)
+
     # 2.1. Validar que el jugador tenga la carta 'Another Victim' en su mano
     result_hand = await session.execute(select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id))
     hand = result_hand.scalars().first()
@@ -875,48 +913,43 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
 
     # 6. Pasarle el set al jugador que roba
 
+    # Registrar la transferencia de propiedad del set
+    original_owner = target_player.name if target_player and getattr(target_player, 'name', None) else target_set.get('player_name')
     target_set['player_id'] = player.id
     target_set['player_name'] = player.name
     target_set['stolen_from'] = target_player.id
+    target_set['stolen_from_name'] = original_owner
     target_set['stolen_at'] = datetime.utcnow().isoformat() + "Z"
-    # Marcar el set como no usable hasta el siguiente turno del jugador que roba
-    # Se asume que el juego tiene un current_turn_index y turn_order
-
-    if hasattr(game, 'current_turn_index') and hasattr(game, 'turn_order'):
-        # El set solo se podrá usar a partir del próximo turno del jugador que roba
-        # Se guarda el índice del siguiente turno del jugador
-
-        if 'usable_from_turn' not in target_set:
-            target_set['usable_from_turn'] = None
-
-        # Buscar el índice del jugador en el orden de turnos
-        player_name = player.name
-        turn_order = game.turn_order
-        current_turn_index = game.current_turn_index
-
-        # Buscar el próximo turno de este jugador
-        player_indices = [i for i, n in enumerate(turn_order) if n == player_name]
-        if player_indices:
-
-            # Busca el próximo turno de este jugador
-            next_turn = None
-            for idx in player_indices:
-                if idx > current_turn_index:
-                    next_turn = idx
-                    break
-            if next_turn is None:
-                next_turn = player_indices[0]  # Si no hay un turno posterior, se usa el primer turno de este jugador.
-            target_set['usable_from_turn'] = next_turn
-        else:
-            target_set['usable_from_turn'] = None
+    target_set['stolen'] = True  # Marcar como set robado
+    
+    # Según la aclaración del profesor, el set se queda en la mesa y pertenece al que jugó,
+    # además se puede usar inmediatamente.
+    # Guardamos 'usable_from_turn' con el índice del turno actual
+    # (o None si no hay información) para controlar desde qué turno puede usarse.
+    
+    if hasattr(game, 'current_turn_index'):
+        target_set['usable_from_turn'] = game.current_turn_index
     else:
         target_set['usable_from_turn'] = None
 
     # Sacamos la carta 'Another Victim' de la mano del jugador
     hand.cards.remove('Another Victim')
 
+    # Registrar la carta en la mesa para que el frontend la muestre junto a los sets.
+    # No la mandamos al descarte inmediatamente: la carta queda visible en la mesa.
+    if not hasattr(game, 'table_cards') or game.table_cards is None:
+        game.table_cards = []
+    table_entry = {
+        "card": "Another Victim",
+        "player_id": player.id,
+        "player_name": player.name,
+        "played_at": datetime.utcnow().isoformat() + "Z"
+    }
+    game.table_cards.append(table_entry)
+
     try:
         await session.commit()
+        await session.refresh(hand)
     except Exception:
         await session.rollback()
         raise GameError("Error al robar el set", code=500)
@@ -929,13 +962,15 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
         "player_id": player.id,
         "player_name": player.name,
         "target_player_id": target_player.id,
+        "target_player_name": original_owner,
         "set_index": request.set_index,
+        "table_cards": game.table_cards,
         "action": "set_stolen"
     })
 
     return StealSetResponse(
         success=True,
-        message="Set robado correctamente",
+        message=f"Set robado exitosamente de {original_owner}. El set ahora te pertenece.",
         played_sets=game.played_sets,
         player_hand=player_hand
     )
