@@ -2,6 +2,7 @@
 
 from app.services.exceptions import GameError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.future import select
 from app.schemas.schemas import (
     JoinGameRequest,
@@ -297,6 +298,7 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                 if hasattr(game, "_sa_instance_state"):
                     flag_modified(game, "discard_pile")
                     flag_modified(game, "played_sets")
+
         for player in jugadores:
             result_hand = await session.execute(
                 select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id)
@@ -850,9 +852,11 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
             game.discard_pile.append(ARIADNE)
             target_set['cards'].append(ARIADNE)
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
+
             if hasattr(game, "_sa_instance_state"):
                 flag_modified(game, "played_sets")
                 flag_modified(game, "discard_pile")
+            
             try:
                 await session.commit()
                 await session.refresh(hand)
@@ -1052,8 +1056,10 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
         "played_at": datetime.utcnow().isoformat() + "Z"
     }
     game.table_cards.append(table_entry)
+
     if hasattr(game, "_sa_instance_state"):
         flag_modified(game, "table_cards")
+        
 
     # Cambiar la fase del turno para permitir descartar y terminar
     game.turn_phase = "discard_and_end_turn"
