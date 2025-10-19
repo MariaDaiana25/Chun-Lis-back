@@ -24,7 +24,8 @@ async def test_steal_set_logic_success():
 		"type": "Hercule Poirot",
 	}]
 	
-	game = MagicMock(spec=Game)
+	class GameMock(Game): pass
+	game = GameMock()
 	game.id = game_id
 	game.started = True
 	game.played_sets = played_sets
@@ -99,7 +100,7 @@ async def test_steal_set_logic_success():
 	assert response.played_sets[0].get("stolen_from_name") == "juan"
 	assert response.played_sets[0].get("usable_from_turn") is not None
 	# Se registró la carta jugada en table_cards para que la UI la muestre
-	assert hasattr(game, 'table_cards') and any(tc.get('card') == 'Another Victim' and tc.get('player_id') == player_id for tc in game.table_cards)
+	assert hasattr(game, 'table_cards') and any(tc.get('card') == 'Another Victim' and tc.get('player_id') == player_id for tc in getattr(game, 'table_cards', []))
 	# La mano perdió una ocurrencia de 'Another Victim'
 	assert response.player_hand.count('Another Victim') == 0
 

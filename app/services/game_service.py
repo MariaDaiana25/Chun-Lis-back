@@ -36,6 +36,7 @@ from app.utils.set_utils import (
     #ARIADNE,
 )
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.attributes import flag_modified
 import uuid
 from datetime import datetime
 from app.schemas.deck_schema import DeckResponse
@@ -293,8 +294,11 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         for _ in range(3):
             draft_deck.append(mazo_final.pop(0))
 
-            flag_modified(game, "discard_pile")
-            flag_modified(game, "played_sets")
+            if hasattr(game, "_sa_instance_state"):
+                if hasattr(game, "_sa_instance_state"):
+                    flag_modified(game, "discard_pile")
+                    flag_modified(game, "played_sets")
+
         for player in jugadores:
             result_hand = await session.execute(
                 select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id)
@@ -848,8 +852,11 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
             game.discard_pile.append(ARIADNE)
             target_set['cards'].append(ARIADNE)
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
-            flag_modified(game, "played_sets")
-            flag_modified(game, "discard_pile")
+
+            if hasattr(game, "_sa_instance_state"):
+                flag_modified(game, "played_sets")
+                flag_modified(game, "discard_pile")
+            
             try:
                 await session.commit()
                 await session.refresh(hand)
@@ -874,9 +881,38 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                     await session.rollback()
                     raise
 
-            # Cambiar fase del turno para permitir terminar
+            # Sacamos la carta 'Another Victim' de la mano del jugador
+                if 'Another Victim' in hand.cards:
+                    hand.cards.remove('Another Victim')
+
+            # Completar la mano hasta 6 cartas si hay cartas en el mazo
+            while len(hand.cards) < 6 and hasattr(game, 'deck') and game.deck:
+                nueva_carta = game.deck.pop(0)
+                hand.cards.append(nueva_carta)
+                if hasattr(game, '_sa_instance_state'):
+                    if hasattr(game, "_sa_instance_state"):
+                        flag_modified(game, "deck")
+                    if hasattr(hand, "_sa_instance_state"):
+                        flag_modified(hand, "cards")
+
+            # Registrar la carta en la mesa para que el frontend la muestre junto a los sets.
+            # No la mandamos al descarte inmediatamente: la carta queda visible en la mesa.
+            if not hasattr(game, 'table_cards') or game.table_cards is None:
+                game.table_cards = []
+            table_entry = {
+                "card": "Another Victim",
+                "player_id": player.id,
+                "player_name": player.name,
+                "played_at": datetime.utcnow().isoformat() + "Z"
+            }
+            game.table_cards.append(table_entry)
+            if hasattr(game, '_sa_instance_state'):
+                if hasattr(game, "_sa_instance_state"):
+                    flag_modified(game, "table_cards")
+
+            # Cambiar la fase del turno para permitir descartar y terminar
             game.turn_phase = "discard_and_end_turn"
-            await session.commit()
+            await session.commit();
 
             await manager.broadcast(request.game_id, {
                 "event": "set_added_by_ariadne",
@@ -999,6 +1035,16 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
     # Sacamos la carta 'Another Victim' de la mano del jugador
     hand.cards.remove('Another Victim')
 
+    # Completar la mano hasta 6 cartas si hay cartas en el mazo
+    while len(hand.cards) < 6 and hasattr(game, 'deck') and game.deck:
+        nueva_carta = game.deck.pop(0)
+        hand.cards.append(nueva_carta)
+        if hasattr(game, '_sa_instance_state'):
+            if hasattr(game, "_sa_instance_state"):
+                flag_modified(game, "deck")
+        if hasattr(hand, "_sa_instance_state"):
+            flag_modified(hand, "cards")
+
     # Registrar la carta en la mesa para que el frontend la muestre junto a los sets.
     # No la mandamos al descarte inmediatamente: la carta queda visible en la mesa.
     if not hasattr(game, 'table_cards') or game.table_cards is None:
@@ -1010,16 +1056,17 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
         "played_at": datetime.utcnow().isoformat() + "Z"
     }
     game.table_cards.append(table_entry)
-    flag_modified(game, "table_cards")
 
-    try:
-        await session.commit()
-        await session.refresh(hand)
-    except Exception:
-        await session.rollback()
-        raise GameError("Error al robar el set", code=500)
+    if hasattr(game, "_sa_instance_state"):
+        flag_modified(game, "table_cards")
+        
 
-    player_hand = hand.cards if hand else []
+    # Cambiar la fase del turno para permitir descartar y terminar
+    game.turn_phase = "discard_and_end_turn"
+    await session.commit()
+
+    # Asegurar que player_hand solo contenga strings, no mocks
+    player_hand = [str(card) for card in hand.cards] if hand else []
 
     await manager.broadcast(game_id, {
         "event": "set_stolen",
