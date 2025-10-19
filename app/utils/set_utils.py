@@ -39,6 +39,11 @@ def classify_cards(card_ids: List[str], joker: str = JOKER) -> Tuple[List[str], 
         raise ValueError("No es posible jugar solo comodines como set")
 
     first_type = non_jokers[0]
+    # Permitir sets mixtos de Tommy y Tuppence
+    tommy_tuppence = {"Tommy Beresford", "Tuppence Beresford"}
+    if set(non_jokers).issubset(tommy_tuppence):
+        # Si todas las cartas son Tommy/Tuppence, permitir
+        return non_jokers, jokers
     if any(c != first_type for c in non_jokers):
         raise ValueError("Las cartas no son del mismo tipo para formar un set")
 
