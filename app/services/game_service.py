@@ -447,7 +447,6 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
     except Exception as e:
         await session.rollback()
         raise GameError("Error al terminar el turno", code=500) from e
-    
 
 
 
@@ -703,6 +702,7 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
             for c in request.card_ids:
                 hand.cards.remove(c)
+                game.discard_pile.append(c)
 
             if not hasattr(game, 'played_sets') or game.played_sets is None:
                 game.played_sets = []
@@ -732,6 +732,10 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                 except Exception:
                     await session.rollback()
                     raise
+
+            # Cambiar fase del turno para permitir terminar
+            game.turn_phase = "discard_and_end_turn"
+            await session.commit()
 
             await manager.broadcast(request.game_id, {
                 "event": "set_played",
@@ -775,6 +779,7 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
             for c in request.card_ids:
                 hand.cards.remove(c)
+                game.discard_pile.append(c)
                 target_set['cards'].append(c)
 
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
@@ -802,6 +807,10 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                 except Exception:
                     await session.rollback()
                     raise
+
+            # Cambiar fase del turno para permitir terminar
+            game.turn_phase = "discard_and_end_turn"
+            await session.commit()
 
             await manager.broadcast(request.game_id, {
                 "event": "set_added_to",
@@ -833,6 +842,7 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                 raise GameError("Solo puedes añadir Ariadne Oliver a sets de detectives", code=400)
 
             hand.cards.remove(ARIADNE)
+            game.discard_pile.append(ARIADNE)
             target_set['cards'].append(ARIADNE)
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
             try:
@@ -858,6 +868,10 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                 except Exception:
                     await session.rollback()
                     raise
+
+            # Cambiar fase del turno para permitir terminar
+            game.turn_phase = "discard_and_end_turn"
+            await session.commit()
 
             await manager.broadcast(request.game_id, {
                 "event": "set_added_by_ariadne",
