@@ -130,6 +130,19 @@ class PlaySetResponse(BaseModel):
     message: str
     player_hand: list[str] | None = None
     played_sets: list[dict] | None = None
+    
+
+class StealSetRequest(BaseModel):
+    player_id: int  # ID del jugador que roba
+    target_player_id: int  # ID del jugador al que se le roba
+    set_index: int  # Índice del set a robar (en game.played_sets)
+
+
+class StealSetResponse(BaseModel):
+    success: bool
+    message: str
+    played_sets: list[dict] | None = None
+    player_hand: list[str] | None = None
 
 
 class SelectTargetRequest(BaseModel):

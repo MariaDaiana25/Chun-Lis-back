@@ -22,10 +22,6 @@ REQUIRED = {
 }
 
 JOKER = "Harley Quin Wildcard"
-# Carta especial que permite añadirse a sets de otros jugadores (Ariadne Oliver)
-# La carta special Ariadne Oliver está comentada temporalmente hasta confirmar regla con el profesor
-# La carta special Ariadne Oliver (constante disponible; su uso en la lógica puede estar temporalmente deshabilitado)
-#ARIADNE = "Ariadne Oliver"
 
 
 def classify_cards(card_ids: List[str], joker: str = JOKER) -> Tuple[List[str], List[str]]:

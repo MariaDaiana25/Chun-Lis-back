@@ -16,10 +16,14 @@ from app.schemas.schemas import (
     TurnInfoResponse,
     PassActionRequest,
     PassActionResponse,
-    PlaySetRequest,
     GetDeckTopRequest,
-    GetDeckTopResponse
+    GetDeckTopResponse,
+    PlaySetRequest,
+    StealSetRequest,
+    StealSetResponse, SelectTargetResponse,
+    SelectTargetRequest
 )
+
 
 from app.schemas.deck_schema import DeckResponse
 
@@ -35,7 +39,9 @@ from app.services.game_service import (
     finish_game_logic,
     pass_action_logic,
     play_set_logic,  # Added missing import
-    get_played_sets_logic
+    get_played_sets_logic,
+    steal_set_logic,
+    select_target_player_logic
     )
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
@@ -139,7 +145,30 @@ async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
 
-# 11. Jugar set
+
+# 11. Obtener cartas del tope del mazo draft
+@router.get("/get-deck-top", response_model=GetDeckTopResponse, status_code=status.HTTP_200_OK)
+async def get_deck_top_cards(
+    game_id: str,
+    session: AsyncSession = Depends(get_session)
+) -> GetDeckTopResponse:
+    """
+    Obtener las 3 cartas del tope del mazo draft (públicas, sin requerir jugador).
+    """
+    result = await session.execute(select(Game).where(Game.id == game_id))
+    game = result.scalars().first()
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if not game.started:
+        raise GameError("La partida no ha comenzado", code=400)
+    try:
+        return await get_deck_top_cards_logic(GetDeckTopRequest(game_id=game_id), session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+
+
+
+# 12. Jugar set
 @router.post("/{game_id}/play/set", status_code=status.HTTP_200_OK)
 async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession = Depends(get_session)):
     """Jugar un set de cartas."""
@@ -147,7 +176,60 @@ async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession 
         request.game_id = game_id
         return await play_set_logic(request, session)
     except GameError as e:
-       
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+
+
+
+# Endpoint especial para agregar Ariadne Oliver a un set de otro jugador
+@router.post("/{game_id}/play/ariadne", status_code=status.HTTP_200_OK)
+async def play_ariadne(game_id: str, request: PlaySetRequest, session: AsyncSession = Depends(get_session)):
+    """Agregar Ariadne Oliver a un set de otro jugador (endpoint dedicado para el front)."""
+    try:
+        request.game_id = game_id
+        # Forzar que solo se pueda usar para Ariadne Oliver
+        if not request.card_ids or len(request.card_ids) != 1 or request.card_ids[0] != "Ariadne Oliver":
+            raise HTTPException(status_code=400, detail="Este endpoint solo permite agregar Ariadne Oliver a un set ajeno.")
+        return await play_set_logic(request, session)
+    except GameError as e:
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+
+# 13. Obtener sets jugados
+@router.get("/{game_id}/sets", status_code=status.HTTP_200_OK)
+async def get_played_sets(game_id: str, session: AsyncSession = Depends(get_session)):
+    try:
+        return await get_played_sets_logic(game_id, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+    
+
+
+# 14. Robar Set
+@router.post("/{game_id}/sets/steal", response_model=StealSetResponse, status_code=status.HTTP_200_OK)
+async def steal_set(game_id: str, request: StealSetRequest, session: AsyncSession = Depends(get_session)):
+    """Permite a un jugador robar un set jugado por otro jugador."""
+    try:
+        return await steal_set_logic(game_id, request, session)
+    except GameError as e:
         if getattr(e, "data", None):
             content = {"message": str(e)}
             try:
@@ -159,7 +241,27 @@ async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# 10. Websocket
+
+#15. Seleccionar Jugador para una acción
+@router.post("{game_id}/action/select-player", response_model=SelectTargetResponse, status_code=status.HTTP_200_OK)
+async def select_target_player(game_id: str, request: SelectTargetRequest, session: AsyncSession = Depends(get_session)):
+    """Permite a un jugador seleccionar otro para realizar un efecto"""
+    try:
+        return await select_target_player_logic(request,session)
+    except GameError as e:
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+
+# 16. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
     import logging
@@ -175,40 +277,5 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
         logging.info(f"Limpieza de WebSocket completada para {name}")
+        
 
-    
-
-@router.get("/get-deck-top", response_model=GetDeckTopResponse, status_code=status.HTTP_200_OK)
-async def get_deck_top_cards(
-    game_id: str, 
-    player_id: int = Query(..., description="ID del jugador"),
-    session: AsyncSession = Depends(get_session)
-) -> GetDeckTopResponse:
-    """
-    Obtener las 3 cartas del tope del mazo (solo visual, sin interactuar)
-    Se mantienen fijas desde que inicia la partida
-    """
-    result = await session.execute(select(Game).where(Game.id == game_id))
-    game = result.scalars().first()
-    
-    if not game:
-        raise GameError("Partida no encontrada", code=404)
-    if not game.started:
-        raise GameError("La partida no ha comenzado", code=400)
-    
-
-    player = await session.get(Player, player_id)
-    if not player or player.game_id != game_id:
-        raise GameError("Jugador no está en la partida", code=404)
-    try:
-        return await get_deck_top_cards_logic(GetDeckTopRequest(player_id=player_id, game_id=game_id), session)
-    except GameError as e:
-        raise HTTPException(status_code=e.code, detail=str(e))
-    
-
-@router.get("/{game_id}/sets", status_code=status.HTTP_200_OK)
-async def get_played_sets(game_id: str, session: AsyncSession = Depends(get_session)):
-    try:
-        return await get_played_sets_logic(game_id, session)
-    except GameError as e:
-        raise HTTPException(status_code=e.code, detail=str(e))
