@@ -292,6 +292,8 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         for _ in range(3):
             draft_deck.append(mazo_final.pop(0))
 
+                flag_modified(game, "discard_pile")
+                flag_modified(game, "played_sets")
         for player in jugadores:
             result_hand = await session.execute(
                 select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id)
@@ -845,6 +847,8 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
             game.discard_pile.append(ARIADNE)
             target_set['cards'].append(ARIADNE)
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
+                flag_modified(game, "played_sets")
+                flag_modified(game, "discard_pile")
             try:
                 await session.commit()
                 await session.refresh(hand)
@@ -1005,6 +1009,7 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
         "played_at": datetime.utcnow().isoformat() + "Z"
     }
     game.table_cards.append(table_entry)
+        flag_modified(game, "table_cards")
 
     try:
         await session.commit()
