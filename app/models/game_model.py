@@ -39,6 +39,8 @@ class Game(Base):
     # {"player_id": int, "player_name": str, "cards": [str], "type": str, "created_at": "iso"}
     played_sets = Column(MutableList.as_mutable(JSON), default=[])
 
+    table_cards = Column(MutableList.as_mutable(JSON), default=list)
+
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
     #Es una lista con todas las manos (cartas) que están en este juego.

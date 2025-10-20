@@ -266,6 +266,54 @@ async def test_end_turn_cycle_back_to_first_player():
         assert game.current_turn_index == 0
 
 
+    @pytest.mark.asyncio
+    async def test_end_turn_moves_table_cards_to_discard():
+        """Si el jugador dejó cartas visibles en mesa (table_cards) y el descarte está vacío,
+        al hacer end_turn esas entradas deben moverse al discard_pile y el turno avanzar.
+        """
+
+        # Preparar jugadores y partida
+        player1 = MockPlayer(id=1, name="Ana", game_id="game1")
+        player2 = MockPlayer(id=2, name="Bruno", game_id="game1")
+
+        game = MockGame(
+            id="game1",
+            started=True,
+            max_players=4,
+            turn_order=["Ana", "Bruno"],
+            current_turn_index=0,
+            turn_phase="discard_and_end_turn",
+            discard_pile=[]  # descarte vacío
+        )
+        game.players = [player1, player2]
+        # Simular que Ana jugó 'Another Victim' y quedó registrada en table_cards
+        game.table_cards = [{"card": "Another Victim", "player_id": 1, "played_at": "ts"}]
+
+        request = EndTurnRequest(player_id=1, game_id="game1")
+
+        # Mock de la sesión
+        mock_session = AsyncMock()
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.first.return_value = game
+        mock_session.execute.return_value = mock_result
+        mock_session.get.return_value = player1
+        mock_session.commit = AsyncMock()
+
+        # Ejecutar con mock del broadcast
+        with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+            response = await end_turn_logic(request, mock_session)
+
+            assert response.success is True
+            # La entrada en table_cards del jugador debe haber sido movida al discard_pile
+            assert any(c == "Another Victim" for c in game.discard_pile)
+            # Ahora ya no debe existir en table_cards
+            assert not any(tc.get('player_id') == 1 for tc in getattr(game, 'table_cards', []))
+            # Turno avanzó
+            assert game.current_turn_index == 1
+            mock_session.commit.assert_awaited_once()
+            mock_broadcast.assert_awaited_once()
+
+
 @pytest.mark.asyncio
 async def test_end_turn_no_turn_order():
 

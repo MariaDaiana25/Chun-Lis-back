@@ -21,7 +21,9 @@ from app.schemas.schemas import (
     PlaySetRequest,
     StealSetRequest,
     StealSetResponse, SelectTargetResponse,
-    SelectTargetRequest
+    SelectTargetRequest,
+    TakeDraftCardRequest,
+    TakeDraftCardResponse,
 )
 
 
@@ -41,7 +43,8 @@ from app.services.game_service import (
     play_set_logic,  # Added missing import
     get_played_sets_logic,
     steal_set_logic,
-    select_target_player_logic
+    select_target_player_logic,
+    take_card_from_draft_logic
     )
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
@@ -122,8 +125,6 @@ async def pass_action(request: PassActionRequest, session: AsyncSession = Depend
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
 
-# 9. Consultar secretos repartidos
-
 # 9. Consultar secreto de un jugador
 @router.get("/{game_id}/secretos", status_code=status.HTTP_200_OK)
 async def get_secretos(game_id: str, player_id: int = Query(..., description="ID del jugador"), session: AsyncSession = Depends(get_session)):
@@ -165,10 +166,20 @@ async def get_deck_top_cards(
         return await get_deck_top_cards_logic(GetDeckTopRequest(game_id=game_id), session)
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
+    
+
+# 12. Tomar carta del draft
+@router.post("/take-draft-card", response_model=TakeDraftCardResponse, status_code=status.HTTP_200_OK)
+async def take_draft_card(request: TakeDraftCardRequest, session: AsyncSession = Depends(get_session)):
+    """Permite a un jugador tomar una carta del draft y repone automáticamente."""
+    try:
+        return await take_card_from_draft_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 
 
-# 12. Jugar set
+# 13. Jugar set
 @router.post("/{game_id}/play/set", status_code=status.HTTP_200_OK)
 async def play_set(game_id: str, request: PlaySetRequest, session: AsyncSession = Depends(get_session)):
     """Jugar un set de cartas."""
@@ -213,7 +224,7 @@ async def play_ariadne(game_id: str, request: PlaySetRequest, session: AsyncSess
         raise HTTPException(status_code=500, detail=str(e))
     
 
-# 13. Obtener sets jugados
+# 14. Obtener sets jugados
 @router.get("/{game_id}/sets", status_code=status.HTTP_200_OK)
 async def get_played_sets(game_id: str, session: AsyncSession = Depends(get_session)):
     try:
@@ -223,7 +234,7 @@ async def get_played_sets(game_id: str, session: AsyncSession = Depends(get_sess
     
 
 
-# 14. Robar Set
+# 15. Robar Set
 @router.post("/{game_id}/sets/steal", response_model=StealSetResponse, status_code=status.HTTP_200_OK)
 async def steal_set(game_id: str, request: StealSetRequest, session: AsyncSession = Depends(get_session)):
     """Permite a un jugador robar un set jugado por otro jugador."""
@@ -277,5 +288,4 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
         logging.info(f"Limpieza de WebSocket completada para {name}")
-        
 

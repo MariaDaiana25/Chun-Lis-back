@@ -111,12 +111,24 @@ class TurnInfoResponse(BaseModel):
 
 
 class GetDeckTopRequest(BaseModel):
-    player_id: int
     game_id: str
 
 class GetDeckTopResponse(BaseModel):
     top_cards: list[str]
+
+
+# --- Draft: Tomar carta del draft ---
+class TakeDraftCardRequest(BaseModel):
+    game_id: str
+    player_id: int
+    draft_index: int  # índice de la carta a tomar (0, 1 o 2)
+
+class TakeDraftCardResponse(BaseModel):
+    taken_card: str
+    draft: list[str]
+    player_hand: list[str]
     
+
 
 class PlaySetRequest(BaseModel):
     player_id: int
@@ -131,6 +143,12 @@ class PlaySetResponse(BaseModel):
     player_hand: list[str] | None = None
     played_sets: list[dict] | None = None
     
+
+class StealSetRequest(BaseModel):
+    player_id: int  # ID del jugador que roba
+    target_player_id: int  # ID del jugador al que se le roba
+    set_index: int  # Índice del set a robar (en game.played_sets)
+
 
 class StealSetRequest(BaseModel):
     player_id: int  # ID del jugador que roba
