@@ -1,6 +1,7 @@
-from sqlalchemy import Column, ForeignKey, String, Integer, Date, Text
+from sqlalchemy import Column, ForeignKey, String, Integer, Date, Text, JSON, Boolean
 from app.db.database import Base
 from sqlalchemy.orm import relationship
+from sqlalchemy.ext.mutable import MutableDict
 
 class Player(Base):
     __tablename__ = "players"
@@ -8,6 +9,10 @@ class Player(Base):
     name = Column(String(100), nullable=False)
     birthdate = Column(Date, nullable=False)
     avatar = Column(Text, nullable=True)
+
+    revealed_secrets = Column(MutableDict.as_mutable(JSON), default=dict)
+    is_in_social_disgrace = Column(Boolean, default=False)
+    forever_disgraced = Column(Boolean, default=False)
 
 
     game_id = Column(String(50), ForeignKey("games.id"), nullable=True)

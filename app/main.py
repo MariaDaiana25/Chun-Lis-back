@@ -8,6 +8,7 @@ from app.routers import game
 from app.routers import hand
 from app.routers import player
 from app.routers import card
+from app.routers import secret
 from app.models.game_model import Base
 from app.db.database import engine
 from fastapi.middleware.cors import CORSMiddleware
@@ -71,6 +72,8 @@ app.include_router(game.router, prefix="/game", tags=["Game"])
 app.include_router(hand.router, prefix="/game", tags=["Hands"])
 
 app.include_router(card.router, prefix="/game", tags=["Cards"])
+
+app.include_router(secret.router, prefix="/secret", tags=["Secret"])
 
 @app.get("/health")
 async def health():
