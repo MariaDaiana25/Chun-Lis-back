@@ -11,8 +11,13 @@ from app.utils.websockets_manager import manager
 from app.models.game_model import Game
 from app.models.player_model import Player
 
-from app.schemas.secret_schema import RevealSecretRequest, RevealSecretResponse
+from app.schemas.secret_schema import HideSecretRequest, HideSecretResponse, RevealSecretRequest, RevealSecretResponse
 from app.services.game_service import finish_game_logic
+
+ACCOMPLICE = "You're the Accomplice!"
+ACCOMPLICE_ALT = "You're the Accomplice!!"
+ACCOMPLICE_VARIANTS = (ACCOMPLICE, ACCOMPLICE_ALT)
+MURDERER = "You're the Murderer!!"
 
 async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSession) -> RevealSecretResponse:
     result = await session.execute(select(Game).where(Game.id == request.game_id))
@@ -44,13 +49,13 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
                                             "game_id": game.id,
                                             "message": "El jugador se encuentra en desgracia social"})
     
-    #Verificar si se ha revelado secreto de asesino o complice
-    if revealed_secret == "You're the Murderer!!":
+    # Verificar si se ha revelado secreto de asesino o complice
+    if revealed_secret == MURDERER:
         await finish_game_logic(game, player, session)
 
-    if revealed_secret == "You're the Accomplice!!":
+    if revealed_secret in ACCOMPLICE_VARIANTS:
         player.forever_disgraced = True
-        #Voy a mandar un msj x WS para que el front le quede claro que el jugador está en desgracia social
+        # Voy a mandar un msj x WS para que el front le quede claro que el jugador está en desgracia social
         await manager.broadcast(player.id, {"event": "forever_social_disgrace", 
                                             "player_name": player.name,
                                             "game_id": game.id,
@@ -59,3 +64,41 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
     await session.commit()
 
     return RevealSecretResponse(success=True, revealed_secret=revealed_secret)
+
+async def hide_secret_logic(request: HideSecretRequest, session: AsyncSession)->HideSecretResponse:
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+
+    player = await session.get(Player, request.player_id)
+
+    if game is None:
+        raise GameError(f"Game {request.game_id} not found")
+    if player is None:
+        raise GameError(f"Player {request.player_id} not found")
+    if request.secret is None:
+        raise GameError("Secret not found")
+    if request.secret not in player.revealed_secrets.get(str(request.player_id), []):
+        raise GameError(f"Secret {request.secret} not revealed by player {request.player_id}")
+
+    player_game_secrets = game.secretos_por_jugador.get(str(request.player_id), [])
+    if player_game_secrets and request.secret not in player_game_secrets:
+        raise GameError(f"Secret {request.secret} not revealed by player {request.player_id}")
+
+    # No se permite ocultar secretos especiales (acepta variantes del complice por los"!")
+    if request.secret in (ACCOMPLICE, ACCOMPLICE_ALT, MURDERER):
+        raise GameError(f"Secret {request.secret} cannot be hidden once revealed")
+    try:
+        player.revealed_secrets[str(request.player_id)].remove(request.secret)
+        game.secretos_por_jugador.setdefault(str(request.player_id), []).append(request.secret)
+
+        if player.is_in_social_disgrace:
+            player.is_in_social_disgrace = False
+            await manager.broadcast(player.id, {"event": "removed_social_disgrace", 
+                                                "player_name": player.name,
+                                                "game_id": game.id,
+                                                "message": "El jugador ya no se encuentra en desgracia social"})
+        
+        await session.commit()
+        return HideSecretResponse(hidden_secret=request.secret, success=True)
+    except ValueError:
+        raise GameError(f"Secret {request.secret} could not be hidden for player {request.player_id}")
