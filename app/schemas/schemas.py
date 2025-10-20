@@ -115,6 +115,18 @@ class GetDeckTopRequest(BaseModel):
 
 class GetDeckTopResponse(BaseModel):
     top_cards: list[str]
+
+
+# --- Draft: Tomar carta del draft ---
+class TakeDraftCardRequest(BaseModel):
+    game_id: str
+    player_id: int
+    draft_index: int  # índice de la carta a tomar (0, 1 o 2)
+
+class TakeDraftCardResponse(BaseModel):
+    taken_card: str
+    draft: list[str]
+    player_hand: list[str]
     
 
 

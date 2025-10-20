@@ -21,7 +21,9 @@ from app.schemas.schemas import (
     PlaySetRequest,
     PlaySetResponse,
     StealSetRequest,
-    StealSetResponse
+    StealSetResponse,
+    TakeDraftCardRequest,
+    TakeDraftCardResponse
     )
 from app.models.game_model import Game
 from app.models.player_model import Player
@@ -604,39 +606,97 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
     
 
 
+
 async def get_deck_top_cards_logic(
     request: GetDeckTopRequest,
     session: AsyncSession
 ) -> GetDeckTopResponse:
     """
-    Devuelve las 3 cartas del tope del mazo draft (públicas).
-    Si el draft_deck aún no existe o está vacío, se inicializa
-    con las primeras 3 cartas del mazo principal.
+    Devuelve las 3 cartas actualmente en el draft (públicas).
+    Si el draft_deck aún no existe o tiene menos de 3 cartas y hay cartas en el deck,
+    se repone automáticamente desde el deck.
     """
-    # 1) Cargar partida
     result = await session.execute(select(Game).where(Game.id == request.game_id))
     game: Game | None = result.scalars().first()
     if not game:
         raise GameError("Partida no encontrada", code=404)
 
-    # 2) Validaciones defensivas
-    full_deck: list = list(game.deck or [])
-    draft_deck: list = list(game.draft_deck or [])
+    # Inicializar draft si no existe
+    if not hasattr(game, "draft_deck") or game.draft_deck is None:
+        game.draft_deck = []
 
-    # 3) Inicializar draft si está vacío
-    if len(draft_deck) == 0:
-        if len(full_deck) == 0:
-            raise GameError("El mazo principal está vacío", code=400)
-
-        top_cards = full_deck[:3]
-        game.draft_deck = top_cards
+    # Reponer draft hasta 3 cartas si hay cartas en el deck
+    changed = False
+    while len(game.draft_deck) < 3 and game.deck:
+        game.draft_deck.append(game.deck.pop(0))
+        changed = True
+    if changed:
+        flag_modified(game, "draft_deck")
+        flag_modified(game, "deck")
         await session.commit()
         await session.refresh(game)
-        return GetDeckTopResponse(top_cards=top_cards)
 
-    # 4) Si ya hay draft, devolver hasta 3 cartas
-    top_cards = draft_deck[:3]
-    return GetDeckTopResponse(top_cards=top_cards)
+    return GetDeckTopResponse(top_cards=list(game.draft_deck))
+
+
+# Nueva función: tomar una carta del draft y reponer automáticamente
+
+async def take_card_from_draft_logic(
+    request: TakeDraftCardRequest,
+    session: AsyncSession
+) -> TakeDraftCardResponse:
+    """
+    Permite a un jugador tomar una carta del draft.
+    La carta se elimina del draft y se repone automáticamente con la siguiente del deck (si hay).
+    Devuelve la carta tomada y el nuevo estado del draft.
+    """
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game: Game | None = result.scalars().first()
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+
+    # Validar draft
+    if not hasattr(game, "draft_deck") or not game.draft_deck:
+        raise GameError("No hay cartas en el draft para tomar", code=400)
+    if request.draft_index < 0 or request.draft_index >= len(game.draft_deck):
+        raise GameError("Índice de carta de draft inválido", code=400)
+
+    # Tomar la carta
+    taken_card = game.draft_deck.pop(request.draft_index)
+
+    # Reponer draft si hay cartas en el deck
+    if game.deck:
+        game.draft_deck.append(game.deck.pop(0))
+
+    flag_modified(game, "draft_deck")
+    flag_modified(game, "deck")
+    await session.commit()
+    await session.refresh(game)
+
+    # Agregar la carta a la mano del jugador
+    result_hand = await session.execute(select(Hand).where(Hand.player_id == request.player_id, Hand.game_id == request.game_id))
+    hand = result_hand.scalars().first()
+    if not hand:
+        raise GameError("Mano no encontrada", code=404)
+    # Validar que la mano no exceda 6 cartas
+    if len(hand.cards) >= 6:
+        raise GameError("No puedes tomar una carta del draft porque tu mano ya tiene 6 cartas", code=400)
+    hand.cards.append(taken_card)
+    flag_modified(hand, "cards")
+    await session.commit()
+    await session.refresh(hand)
+
+    # Cambiar la fase del turno a 'discard_and_end_turn' automáticamente
+    game.turn_phase = "discard_and_end_turn"
+    flag_modified(game, "turn_phase")
+    await session.commit()
+    await session.refresh(game)
+
+    return TakeDraftCardResponse(
+        taken_card=taken_card,
+        draft=list(game.draft_deck),
+        player_hand=list(hand.cards)
+    )
 
 
 async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> PlaySetResponse:
