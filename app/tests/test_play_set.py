@@ -1,5 +1,6 @@
 import sys
 import os
+from app.utils.sqlalchemy_safe import safe_flag_modified
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
 import pytest
@@ -9,6 +10,7 @@ from app.services.game_service import play_set_logic, GameError
 from app.models.game_model import Game
 from app.models.hand_model import Hand
 from app.models.player_model import Player
+
 
 # Caso correcto: el jugador crea un set válido y la mano se repone a 6 cartas
 @pytest.mark.asyncio

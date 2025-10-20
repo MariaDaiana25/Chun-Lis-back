@@ -2,7 +2,7 @@
 
 from app.services.exceptions import GameError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import flag_modified
+from app.utils.sqlalchemy_safe import safe_flag_modified
 from sqlalchemy.future import select
 from app.schemas.schemas import (
     JoinGameRequest,
@@ -38,7 +38,6 @@ from app.utils.set_utils import (
     #ARIADNE,
 )
 from sqlalchemy.orm import selectinload
-from sqlalchemy.orm.attributes import flag_modified
 import uuid
 from datetime import datetime
 from app.schemas.deck_schema import DeckResponse
@@ -298,8 +297,8 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
 
             if hasattr(game, "_sa_instance_state"):
                 if hasattr(game, "_sa_instance_state"):
-                    flag_modified(game, "discard_pile")
-                    flag_modified(game, "played_sets")
+                    safe_flag_modified(game, "discard_pile")
+                    safe_flag_modified(game, "played_sets")
 
         for player in jugadores:
             result_hand = await session.execute(
@@ -624,15 +623,18 @@ async def get_deck_top_cards_logic(
     # Inicializar draft si no existe
     if not hasattr(game, "draft_deck") or game.draft_deck is None:
         game.draft_deck = []
+        safe_flag_modified(game, "draft_deck")
 
     # Reponer draft hasta 3 cartas si hay cartas en el deck
     changed = False
     while len(game.draft_deck) < 3 and game.deck:
         game.draft_deck.append(game.deck.pop(0))
         changed = True
+    if len(game.draft_deck) == 0 and (not game.deck or len(game.deck) == 0):
+        raise GameError("El mazo principal está vacío y no hay cartas en el draft", code=400)    
     if changed:
-        flag_modified(game, "draft_deck")
-        flag_modified(game, "deck")
+        safe_flag_modified(game, "draft_deck")
+        safe_flag_modified(game, "deck")
         await session.commit()
         await session.refresh(game)
 
@@ -668,8 +670,8 @@ async def take_card_from_draft_logic(
     if game.deck:
         game.draft_deck.append(game.deck.pop(0))
 
-    flag_modified(game, "draft_deck")
-    flag_modified(game, "deck")
+    safe_flag_modified(game, "draft_deck")
+    safe_flag_modified(game, "deck")
     await session.commit()
     await session.refresh(game)
 
@@ -682,13 +684,13 @@ async def take_card_from_draft_logic(
     if len(hand.cards) >= 6:
         raise GameError("No puedes tomar una carta del draft porque tu mano ya tiene 6 cartas", code=400)
     hand.cards.append(taken_card)
-    flag_modified(hand, "cards")
+    safe_flag_modified(hand, "cards")
     await session.commit()
     await session.refresh(hand)
 
     # Cambiar la fase del turno a 'discard_and_end_turn' automáticamente
     game.turn_phase = "discard_and_end_turn"
-    flag_modified(game, "turn_phase")
+    safe_flag_modified(game, "turn_phase")
     await session.commit()
     await session.refresh(game)
 
@@ -700,15 +702,7 @@ async def take_card_from_draft_logic(
 
 
 async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> PlaySetResponse:
-    """Procesa la jugada de un set: crear nuevo set o añadir a uno existente.
-
-    Reglas principales aplicadas:
-    - Las cartas deben pertenecer al jugador.
-    - No se permiten sets compuestos únicamente por comodines.
-    - Los comodines pueden completar un nuevo set, pero no pueden añadirse a sets ya existentes.
-    - Puedes añadir cartas del mismo tipo a tus propios sets.
-    - Solo la carta 'Ariadne Oliver' puede añadirse a sets de otros jugadores.
-    """
+    # ... (validaciones iniciales se mantienen igual)
 
     # Cargar partida y validaciones básicas
     result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
@@ -750,15 +744,13 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
         raise GameError(str(e), code=400)
 
     first_type = non_jokers[0]
-
     target_idx = request.target_set_index
 
-    # Si el cliente envía un target_set_index pero no hay sets en mesa,
     if target_idx is not None and (not hasattr(game, 'played_sets') or not game.played_sets):
         target_idx = None
 
     try:
-        # Crear nuevo set
+        # ===== Crear nuevo set =====
         if target_idx is None:
             try:
                 check_requirements(first_type, non_jokers, jokers)
@@ -770,19 +762,27 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
             for c in request.card_ids:
                 hand.cards.remove(c)
                 game.discard_pile.append(c)
+            # flags por mutaciones
+            safe_flag_modified(hand, "cards")
+            safe_flag_modified(game, "discard_pile")
 
             if not hasattr(game, 'played_sets') or game.played_sets is None:
                 game.played_sets = []
+                safe_flag_modified(game, "played_sets")  # <-- inicialización
+
             game.played_sets.append(set_entry)
-            # Reponer mano hasta 6 cartas
+            safe_flag_modified(game, "played_sets")    
+
+            # Commit para dejar asentado el set y los descartes
             try:
                 await session.commit()
                 await session.refresh(hand)
+                await session.refresh(game)
             except Exception:
                 await session.rollback()
                 raise
 
-            # Robar cartas del mazo para reponer la mano a 6
+            # Reponer mano hasta 6 cartas
             needed = 6 - len(hand.cards)
             if needed > 0:
                 drawn = []
@@ -793,9 +793,13 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                     i += 1
                 hand.cards.extend(drawn)
                 game.deck = remaining
+                # flags por mutaciones
+                safe_flag_modified(hand, "cards")  
+                safe_flag_modified(game, "deck")   
                 try:
                     await session.commit()
                     await session.refresh(hand)
+                    await session.refresh(game)
                 except Exception:
                     await session.rollback()
                     raise
@@ -816,26 +820,21 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
             return PlaySetResponse(success=True, message="Set jugado correctamente", player_hand=hand.cards, played_sets=game.played_sets)
 
-        # Añadir a set existente
+        # ===== Añadir a set existente =====
         if not hasattr(game, 'played_sets') or not game.played_sets:
-            # Devuelve el estado actual de los sets para sincronización del jugador
             raise GameError("No hay sets en la mesa para añadir", code=409, data={"played_sets": game.played_sets or []})
         if target_idx < 0 or target_idx >= len(game.played_sets):
-            # Índice desactualizado: incluir estado actual de played_sets
             raise GameError("Índice de set objetivo inválido", code=409, data={"played_sets": game.played_sets})
 
         target_set = game.played_sets[target_idx]
         target_owner = target_set.get('player_id')
         target_type = target_set.get('type')
 
-        # Jokers no permitidos al añadir a sets existentes
         if jokers:
             raise GameError("No se pueden añadir comodines a sets existentes", code=400)
 
-
-        # Añadir a set propio
+        # --- Añadir a set propio ---
         if target_owner == player.id:
-            # Permitir detectives originales del mismo tipo, o Tommy/Tuppence a su propio set
             valid_types = [target_type]
             if target_type == "Tommy Beresford":
                 valid_types.append("Tuppence Beresford")
@@ -848,12 +847,17 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                 hand.cards.remove(c)
                 game.discard_pile.append(c)
                 target_set['cards'].append(c)
+            # flags por mutaciones
+            safe_flag_modified(hand, "cards")          
+            safe_flag_modified(game, "discard_pile")   
+            safe_flag_modified(game, "played_sets")    
 
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
-            # Reponer mano hasta 6 cartas
+
             try:
                 await session.commit()
                 await session.refresh(hand)
+                await session.refresh(game)
             except Exception:
                 await session.rollback()
                 raise
@@ -868,14 +872,17 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                     i += 1
                 hand.cards.extend(drawn)
                 game.deck = remaining
+                # flags
+                safe_flag_modified(hand, "cards")   
+                safe_flag_modified(game, "deck")    
                 try:
                     await session.commit()
                     await session.refresh(hand)
+                    await session.refresh(game)
                 except Exception:
                     await session.rollback()
                     raise
 
-            # Cambiar fase del turno para permitir terminar
             game.turn_phase = "discard_and_end_turn"
             await session.commit()
 
@@ -891,16 +898,13 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
 
             return PlaySetResponse(success=True, message="Cartas añadidas a tu set", player_hand=hand.cards, played_sets=game.played_sets)
 
-        # Añadir a set de otro jugador (solo Ariadne Oliver)
+        # --- Añadir a set de otro jugador (solo Ariadne Oliver) ---
         ARIADNE = "Ariadne Oliver"
         if target_owner != player.id:
             if len(request.card_ids) != 1 or non_jokers[0] != ARIADNE:
                 raise GameError("Solo puedes añadir una carta 'Ariadne Oliver' a un set de otro jugador", code=400)
-            
-            # Sin comodines
             if jokers:
                 raise GameError("No se pueden añadir comodines a sets existentes", code=400)
-            # Solo a sets de detectives (no permitir a sets de otro tipo si existieran)
             detective_types = [
                 "Hercule Poirot", "Miss Marple", "Mr Satterthwaite", "Parker Pyne",
                 "Lady Eileen 'Bundle' Brent", "Tommy Beresford", "Tuppence Beresford"
@@ -913,13 +917,15 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
             target_set['cards'].append(ARIADNE)
             target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
 
-            if hasattr(game, "_sa_instance_state"):
-                flag_modified(game, "played_sets")
-                flag_modified(game, "discard_pile")
-            
+            # flags de mutaciones
+            safe_flag_modified(hand, "cards")          
+            safe_flag_modified(game, "discard_pile")  
+            safe_flag_modified(game, "played_sets")    
+
             try:
                 await session.commit()
                 await session.refresh(hand)
+                await session.refresh(game)
             except Exception:
                 await session.rollback()
                 raise
@@ -934,31 +940,31 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                     i += 1
                 hand.cards.extend(drawn)
                 game.deck = remaining
+                # flags
+                safe_flag_modified(hand, "cards")   
+                safe_flag_modified(game, "deck")    
                 try:
                     await session.commit()
                     await session.refresh(hand)
+                    await session.refresh(game)
                 except Exception:
                     await session.rollback()
                     raise
 
-            # Sacamos la carta 'Another Victim' de la mano del jugador
-                if 'Another Victim' in hand.cards:
-                    hand.cards.remove('Another Victim')
+            # Si tu lógica mantiene 'Another Victim' en mesa:
+            if 'Another Victim' in hand.cards:
+                hand.cards.remove('Another Victim')
+                safe_flag_modified(hand, "cards")   
 
-            # Completar la mano hasta 6 cartas si hay cartas en el mazo
             while len(hand.cards) < 6 and hasattr(game, 'deck') and game.deck:
                 nueva_carta = game.deck.pop(0)
                 hand.cards.append(nueva_carta)
-                if hasattr(game, '_sa_instance_state'):
-                    if hasattr(game, "_sa_instance_state"):
-                        flag_modified(game, "deck")
-                    if hasattr(hand, "_sa_instance_state"):
-                        flag_modified(hand, "cards")
+                safe_flag_modified(game, "deck")    
+                safe_flag_modified(hand, "cards")   
 
-            # Registrar la carta en la mesa para que el frontend la muestre junto a los sets.
-            # No la mandamos al descarte inmediatamente: la carta queda visible en la mesa.
             if not hasattr(game, 'table_cards') or game.table_cards is None:
                 game.table_cards = []
+                safe_flag_modified(game, "table_cards")  # <-- inicialización
             table_entry = {
                 "card": "Another Victim",
                 "player_id": player.id,
@@ -966,13 +972,10 @@ async def play_set_logic(request: PlaySetRequest, session: AsyncSession) -> Play
                 "played_at": datetime.utcnow().isoformat() + "Z"
             }
             game.table_cards.append(table_entry)
-            if hasattr(game, '_sa_instance_state'):
-                if hasattr(game, "_sa_instance_state"):
-                    flag_modified(game, "table_cards")
+            safe_flag_modified(game, "table_cards")  
 
-            # Cambiar la fase del turno para permitir descartar y terminar
             game.turn_phase = "discard_and_end_turn"
-            await session.commit();
+            await session.commit()
 
             await manager.broadcast(request.game_id, {
                 "event": "set_added_by_ariadne",
@@ -1022,7 +1025,7 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
     """
     Permite a un jugador robar un set jugado por otro jugador, validando reglas y actualizando el estado de la partida.
     """
-    # 1. Cargar partida y validaciones básicas
+    # 1) Cargar partida y validaciones básicas
     result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == game_id))
     game = result.scalars().first()
     if not game:
@@ -1030,35 +1033,34 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
     if not game.started:
         raise GameError("La partida no ha comenzado", code=400)
 
-    # 2. Validar jugador que roba
+    # 2) Validar jugador que roba
     player = await session.get(Player, request.player_id)
     if not player or player.game_id != game_id:
         raise GameError("Jugador no está en la partida", code=404)
 
-    # 2.2. Validar que se ejecute durante el turno del jugador y en la fase correcta
+    # 2.2) Validar fase/turno
     if hasattr(game, 'turn_order') and hasattr(game, 'current_turn_index'):
         current_player_name = game.turn_order[game.current_turn_index]
         if player.name != current_player_name:
             raise GameError(f"No es tu turno para jugar 'Another Victim' (turno actual: {current_player_name})", code=403)
-        # Requerir que se juegue en la fase principal (consistente con otras acciones)
         current_phase = getattr(game, 'turn_phase', None)
         if current_phase != "main_action":
             raise GameError(f"La carta 'Another Victim' debe jugarse durante tu acción principal (fase actual: {current_phase})", code=400)
 
-    # 2.1. Validar que el jugador tenga la carta 'Another Victim' en su mano
+    # 2.1) Validar carta en la mano
     result_hand = await session.execute(select(Hand).where(Hand.player_id == player.id, Hand.game_id == game_id))
     hand = result_hand.scalars().first()
     if not hand or 'Another Victim' not in hand.cards:
         raise GameError("Debes jugar la carta 'Another Victim' para robar un set", code=400)
 
-    # 3. Validar jugador objetivo
+    # 3) Validar jugador objetivo
     target_player = await session.get(Player, request.target_player_id)
     if not target_player or target_player.game_id != game_id:
         raise GameError("Jugador objetivo no está en la partida", code=404)
     if player.id == target_player.id:
         raise GameError("No puedes robarte a ti mismo", code=400)
 
-    # 4. Validar existencia de sets jugados
+    # 4) Validar sets
     if not hasattr(game, 'played_sets') or not game.played_sets:
         raise GameError("No hay sets jugados en la partida", code=409)
     if request.set_index < 0 or request.set_index >= len(game.played_sets):
@@ -1068,47 +1070,33 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
     if target_set.get('player_id') != target_player.id:
         raise GameError("El set no pertenece al jugador objetivo", code=400)
 
-    # 5. Validar reglas específicas para robar
-    # El jugador debe jugar la carta 'Another Victim' (ya validado arriba)
-
-    # 6. Pasarle el set al jugador que roba
-
-    # Registrar la transferencia de propiedad del set
-    original_owner = target_player.name if target_player and getattr(target_player, 'name', None) else target_set.get('player_name')
+    # 5) Transferir propiedad (mutación dentro de played_sets)
+    original_owner = target_player.name if getattr(target_player, 'name', None) else target_set.get('player_name')
     target_set['player_id'] = player.id
     target_set['player_name'] = player.name
     target_set['stolen_from'] = target_player.id
     target_set['stolen_from_name'] = original_owner
     target_set['stolen_at'] = datetime.utcnow().isoformat() + "Z"
-    target_set['stolen'] = True  # Marcar como set robado
-    
-    # Según la aclaración del profesor, el set se queda en la mesa y pertenece al que jugó,
-    # además se puede usar inmediatamente.
-    # Guardamos 'usable_from_turn' con el índice del turno actual
-    # (o None si no hay información) para controlar desde qué turno puede usarse.
-    
-    if hasattr(game, 'current_turn_index'):
-        target_set['usable_from_turn'] = game.current_turn_index
-    else:
-        target_set['usable_from_turn'] = None
+    target_set['stolen'] = True
+    target_set['usable_from_turn'] = game.current_turn_index if hasattr(game, 'current_turn_index') else None
+    safe_flag_modified(game, "played_sets")  # <- importante (se modificó un dict dentro de la lista)
 
-    # Sacamos la carta 'Another Victim' de la mano del jugador
+    # 6) Sacar 'Another Victim' de la mano (mutación de JSON en Hand)
     hand.cards.remove('Another Victim')
+    safe_flag_modified(hand, "cards")  # <- importante
 
-    # Completar la mano hasta 6 cartas si hay cartas en el mazo
+    # 7) Completar la mano hasta 6 (mutaciones en deck y cards)
     while len(hand.cards) < 6 and hasattr(game, 'deck') and game.deck:
         nueva_carta = game.deck.pop(0)
         hand.cards.append(nueva_carta)
-        if hasattr(game, '_sa_instance_state'):
-            if hasattr(game, "_sa_instance_state"):
-                flag_modified(game, "deck")
-        if hasattr(hand, "_sa_instance_state"):
-            flag_modified(hand, "cards")
+        safe_flag_modified(game, "deck")   # <- importante (pop)
+        safe_flag_modified(hand, "cards")  # <- importante (append)
 
-    # Registrar la carta en la mesa para que el frontend la muestre junto a los sets.
-    # No la mandamos al descarte inmediatamente: la carta queda visible en la mesa.
+    # 8) Registrar carta visible en la mesa (table_cards)
     if not hasattr(game, 'table_cards') or game.table_cards is None:
         game.table_cards = []
+        safe_flag_modified(game, "table_cards")  # inicialización
+
     table_entry = {
         "card": "Another Victim",
         "player_id": player.id,
@@ -1116,18 +1104,18 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
         "played_at": datetime.utcnow().isoformat() + "Z"
     }
     game.table_cards.append(table_entry)
+    safe_flag_modified(game, "table_cards")  # <- importante
 
-    if hasattr(game, "_sa_instance_state"):
-        flag_modified(game, "table_cards")
-        
-
-    # Cambiar la fase del turno para permitir descartar y terminar
+    # 9) Cambiar fase (escalar; no requiere flag_modified)
     game.turn_phase = "discard_and_end_turn"
+
+    # 10) Persistir y refrescar
     await session.commit()
+    await session.refresh(game)
+    await session.refresh(hand)
 
-    # Asegurar que player_hand solo contenga strings, no mocks
+    # 11) Broadcast + respuesta
     player_hand = [str(card) for card in hand.cards] if hand else []
-
     await manager.broadcast(game_id, {
         "event": "set_stolen",
         "game_id": game_id,

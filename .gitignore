@@ -8,6 +8,7 @@ __pycache__/
 # Entornos virtuales
 venv/
 env/
+.venv/
 
 # Archivos de configuración del IDE
 .vscode/
