@@ -19,3 +19,13 @@ class HideSecretRequest(BaseModel):
 class HideSecretResponse(BaseModel):
     hidden_secret: str
     success: bool
+
+class StealSecretRequest(BaseModel):
+    game_id: str
+    secret: str
+    destination_player: int
+    origin_player: int
+
+class StealSecretResponse(BaseModel):
+    stolen_secret: str
+    success: bool
