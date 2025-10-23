@@ -11,7 +11,7 @@ from app.utils.websockets_manager import manager
 from app.models.game_model import Game
 from app.models.player_model import Player
 
-from app.schemas.secret_schema import HideSecretRequest, HideSecretResponse, RevealSecretRequest, RevealSecretResponse
+from app.schemas.secret_schema import HideSecretRequest, HideSecretResponse, RevealSecretRequest, RevealSecretResponse, StealSecretRequest, StealSecretResponse
 from app.services.game_service import finish_game_logic
 
 ACCOMPLICE = "You're the Accomplice!"
@@ -39,7 +39,6 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
             game.secretos_por_jugador[player_key].remove(secret)
             player.revealed_secrets[player_key].append(secret)
             revealed_secret = secret
-            print(f"Player {request.player_id} revealed secret: {revealed_secret}")
             break
     # Verificar que el jugador ha revelado todos sus secretos
     if not game.secretos_por_jugador.get(str(request.player_id)):
@@ -102,3 +101,48 @@ async def hide_secret_logic(request: HideSecretRequest, session: AsyncSession)->
         return HideSecretResponse(hidden_secret=request.secret, success=True)
     except ValueError:
         raise GameError(f"Secret {request.secret} could not be hidden for player {request.player_id}")
+    
+async def steal_secret_logic(request: StealSecretRequest, session: AsyncSession) -> StealSecretResponse:
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    origin_player = await session.get(Player, request.origin_player)
+    destination_player = await session.get(Player, request.destination_player)
+    players = (origin_player, destination_player)
+
+    player_key = str(request.destination_player)
+    secret_stolen = None
+
+    if game is None or origin_player is None or destination_player is None or request.secret is None:
+        raise GameError("Bad request")
+
+    try:
+        for secret in list(game.secretos_por_jugador.get(player_key, [])):
+            if secret == request.secret:
+                game.secretos_por_jugador[player_key].remove(secret)
+                secret_stolen = secret
+                break
+
+        if secret_stolen is None:
+            raise GameError(f"Secret {request.secret} not found for player {request.destination_player}")
+
+        game.secretos_por_jugador.setdefault(str(request.origin_player), []).append(secret_stolen)
+
+        if not game.secretos_por_jugador.get(str(request.destination_player)):
+            destination_player.is_in_social_disgrace = True
+            await manager.broadcast(destination_player.id, {"event": "social_disgrace", 
+                                                "player_name": destination_player.name,
+                                                "game_id": game.id,
+                                                "message": "El jugador se encuentra en desgracia social"})
+        await session.commit()
+    except Exception:
+        raise GameError(f"Server Error")
+
+    return StealSecretResponse(stolen_secret=secret_stolen, success=True)
+
+
+
+
+
+
+
+
