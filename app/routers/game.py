@@ -7,22 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.schemas import (
     JoinGameRequest,
     GameStateResponse,
-    StartGameRequest,
-    StartGameResponse,
-    EndTurnResponse,
-    EndTurnRequest,
-    GameCreateRequest,
-    GameCreateResponse,
+    StartGameRequest,StartGameResponse,
+    EndTurnResponse,EndTurnRequest,
+    GameCreateRequest,GameCreateResponse,
     TurnInfoResponse,
-    PassActionRequest,
-    PassActionResponse,
-    GetDeckTopRequest,
-    GetDeckTopResponse,
+    PassActionRequest,PassActionResponse,
+    GetDeckTopRequest,GetDeckTopResponse,
     PlaySetRequest,
-    StealSetRequest,
-    StealSetResponse,
-    TakeDraftCardRequest,
-    TakeDraftCardResponse,
+    StealSetRequest,StealSetResponse,
+    TakeDraftCardRequest,TakeDraftCardResponse,
+    SelectTargetResponse, SelectTargetRequest
 )
 
 
@@ -42,7 +36,8 @@ from app.services.game_service import (
     play_set_logic,  # Added missing import
     get_played_sets_logic,
     steal_set_logic,
-    take_card_from_draft_logic
+    take_card_from_draft_logic,
+    select_target_player_logic
     )
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
@@ -250,9 +245,26 @@ async def steal_set(game_id: str, request: StealSetRequest, session: AsyncSessio
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+#16. Seleccionar Jugador para una acción
+@router.post("{game_id}/action/select-player", response_model=SelectTargetResponse, status_code=status.HTTP_200_OK)
+async def select_target_player(game_id: str, request: SelectTargetRequest, session: AsyncSession = Depends(get_session)):
+    """Permite a un jugador seleccionar otro para realizar un efecto"""
+    try:
+        return await select_target_player_logic(request,session)
+    except GameError as e:
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
 
-
-# 16. Websocket
+# 17. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
     import logging
