@@ -135,6 +135,12 @@ class PlaySetRequest(BaseModel):
     game_id: str | None = None
     card_ids: list[str]
     target_set_index: int | None = None
+    # Opcional: preferencia de dónde reponer cartas después de jugar.
+    # Valores válidos: 'deck' (mazo principal), 'draft' (draft) o una lista como
+    # ['deck','draft'] para indicar orden por carta (permite mezclar). Si no se envía,
+    # se usa el comportamiento por defecto: intentar del mazo principal y luego del draft.
+    # Nota: la API soporta opciones para reponer la mano, pero en este endpoint
+    # preferimos no mostrarlas aquí: para reponer, usá los endpoints de draw manualmente.
 
 
 class PlaySetResponse(BaseModel):
@@ -148,6 +154,9 @@ class StealSetRequest(BaseModel):
     player_id: int  # ID del jugador que roba
     target_player_id: int  # ID del jugador al que se le roba
     set_index: int  # Índice del set a robar (en game.played_sets)
+    # Fuente para reponer la mano después de robar: 'deck', 'draft' o lista mezclada ['deck','draft']
+    # (Las opciones de reponer se manejan vía endpoints de draw manual; no están incluidas
+    # en este esquema para mantener la UI de juego simple.)
 
 
 class StealSetResponse(BaseModel):

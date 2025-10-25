@@ -14,23 +14,137 @@ from app.schemas.schemas import PlaySetResponse
 from datetime import datetime
 
 
-def replenish_hand(game, hand, needed: int) -> List[str]:
+def replenish_hand(game, hand, needed: int, preferred_source: str | List[str] | None = None, draft_indexes: list[int] | int | None = None) -> List[str]:
     """
-    Rellena la mano del jugador hasta la cantidad `needed` (número de cartas a robar),
-    consumiendo `game.deck`. Modifica in-place `game.deck` y `hand.cards`.
+    Rellena la mano del jugador hasta la cantidad `needed`.
+    preferred_source puede ser:
+      - 'deck' -> solo del mazo principal
+      - 'draft' -> solo del draft
+      - lista como ['deck','draft','deck'] -> orden por carta: cada elemento indica de dónde
+        tomar una carta (permite mezclar por ejemplo una del mazo y otra del draft)
+      - None -> comportamiento por defecto: intentar del mazo principal y luego del draft.
+
+    Modifica in-place `game.deck` / `game.draft_deck` y `hand.cards`.
     Retorna la lista de cartas robadas.
     """
-    drawn = []
-    remaining = getattr(game, 'deck', []) or []
-    i = 0
-    while i < needed and remaining:
-        drawn.append(remaining.pop(0))
-        i += 1
+    drawn: List[str] = []
+    remaining_needed = needed
+
+    draft_idx_list: list[int] = []
+    if isinstance(draft_indexes, int):
+        draft_idx_list = [draft_indexes]
+    elif isinstance(draft_indexes, list):
+        draft_idx_list = draft_indexes.copy()
+
+    # Lógica de robo según preferred_source
+    if isinstance(preferred_source, list):
+        for src in preferred_source:
+            if remaining_needed <= 0:
+                break
+            if src == 'deck':
+                main = getattr(game, 'deck', []) or []
+                if main:
+                    drawn.append(main.pop(0))
+                    game.deck = main
+                    safe_flag_modified(game, "deck")
+            elif src == 'draft':
+                # Si hay draft_indexes, intentar tomar los índices especificados en orden
+                if draft_idx_list:
+                    idx = draft_idx_list.pop(0)
+                    draft = getattr(game, 'draft_deck', []) or []
+                    if 0 <= idx < len(draft):
+                        drawn.append(draft.pop(idx))
+                        game.draft_deck = draft
+                        safe_flag_modified(game, "draft_deck")
+                    else:
+                        # Si el índice no es válido, tomar la carta superior si hay
+                        if draft:
+                            drawn.append(draft.pop(0))
+                            game.draft_deck = draft
+                            safe_flag_modified(game, "draft_deck")
+                else:
+                    draft = getattr(game, 'draft_deck', []) or []
+                    if draft:
+                        drawn.append(draft.pop(0))
+                        game.draft_deck = draft
+                        safe_flag_modified(game, "draft_deck")
+            # Actualizar remaining_needed
+            remaining_needed = needed - len(drawn)
+
+    elif preferred_source == 'deck':
+        main = getattr(game, 'deck', []) or []
+        i = 0
+        while i < remaining_needed and main:
+            drawn.append(main.pop(0))
+            i += 1
+        if i > 0:
+            game.deck = main
+            safe_flag_modified(game, "deck")
+        remaining_needed = needed - len(drawn)
+    elif preferred_source == 'draft':
+        # Si hay draft_indexes, intentar tomar los índices especificados en orden
+        if draft_idx_list:
+            i = 0
+            while i < remaining_needed and draft_idx_list:
+                idx = draft_idx_list.pop(0)
+                draft = getattr(game, 'draft_deck', []) or []
+                if 0 <= idx < len(draft):
+                    drawn.append(draft.pop(idx))
+                    game.draft_deck = draft
+                    safe_flag_modified(game, "draft_deck")
+                else:
+                    if draft:
+                        drawn.append(draft.pop(0))
+                        game.draft_deck = draft
+                        safe_flag_modified(game, "draft_deck")
+                i += 1
+            remaining_needed = needed - len(drawn)
+            if remaining_needed > 0:
+                draft = getattr(game, 'draft_deck', []) or []
+                j = 0
+                while j < remaining_needed and draft:
+                    drawn.append(draft.pop(0))
+                    j += 1
+                if j > 0:
+                    game.draft_deck = draft
+                    safe_flag_modified(game, "draft_deck")
+                remaining_needed = needed - len(drawn)
+        else:
+            draft = getattr(game, 'draft_deck', []) or []
+            i = 0
+            while i < remaining_needed and draft:
+                drawn.append(draft.pop(0))
+                i += 1
+            if i > 0:
+                game.draft_deck = draft
+                safe_flag_modified(game, "draft_deck")
+        remaining_needed = needed - len(drawn)
+    else:
+        # Si no hay preferencia, tomar del mazo principal
+        main = getattr(game, 'deck', []) or []
+        i = 0
+        while i < remaining_needed and main:
+            drawn.append(main.pop(0))
+            i += 1
+        if i > 0:
+            game.deck = main
+            safe_flag_modified(game, "deck")
+        remaining_needed = needed - len(drawn)
+        if remaining_needed > 0:
+            draft = getattr(game, 'draft_deck', []) or []
+            j = 0
+            while j < remaining_needed and draft:
+                drawn.append(draft.pop(0))
+                j += 1
+            if j > 0:
+                game.draft_deck = draft
+                safe_flag_modified(game, "draft_deck")
+            remaining_needed = needed - len(drawn)
+
     if drawn:
         hand.cards.extend(drawn)
-        game.deck = remaining
         safe_flag_modified(hand, "cards")
-        safe_flag_modified(game, "deck")
+
     return drawn
 
 
@@ -49,9 +163,6 @@ def apply_new_set(game, hand, player, card_ids, first_type):
         except ValueError:
             # si no está (race o ya removida), ignorar
             pass
-        if not hasattr(game, 'discard_pile') or game.discard_pile is None:
-            game.discard_pile = []
-        game.discard_pile.append(c)
 
     safe_flag_modified(hand, "cards")
     safe_flag_modified(game, "discard_pile")
@@ -60,12 +171,43 @@ def apply_new_set(game, hand, player, card_ids, first_type):
         game.played_sets = []
         safe_flag_modified(game, "played_sets")
 
-    # Añadir metadata
+    # Agregar metadata
     set_entry['created_at'] = datetime.utcnow().isoformat() + "Z"
     game.played_sets.append(set_entry)
     safe_flag_modified(game, "played_sets")
 
+    # Agregar una marca en table_cards para indicar que este jugador realizó
+    # una jugada visible en la mesa (permite que end_turn detecte la acción).
+    try:
+        if not hasattr(game, 'table_cards') or game.table_cards is None:
+            game.table_cards = []
+            safe_flag_modified(game, "table_cards")
+        table_entry = {
+            "action": "played_set",
+            "player_id": player.id,
+            "player_name": player.name,
+            "set_index": len(game.played_sets) - 1,
+            "played_at": datetime.utcnow().isoformat() + "Z"
+        }
+        game.table_cards.append(table_entry)
+        safe_flag_modified(game, "table_cards")
+    except Exception:
+        # No bloquear la jugada si falla el marcado de table_cards
+        pass
+
     return set_entry
+
+
+def set_cartas_por_levantar(game, player_id, needed: int):
+    """
+    Helper pequeño para fijar el contador de cartas que puede levantar un jugador.
+    Normaliza la key a string y marca la columna como modificada para que
+    SQLAlchemy persista el cambio.
+    """
+    if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+        game.cartas_por_levantar = {}
+    game.cartas_por_levantar[str(player_id)] = needed
+    safe_flag_modified(game, "cartas_por_levantar")
 
 
 def add_cards_to_own_set(game, hand, target_set, card_ids):
@@ -93,9 +235,6 @@ def add_ariadne_to_other(game, hand, target_set, player):
         hand.cards.remove(ARIADNE)
     except ValueError:
         pass
-    if not hasattr(game, 'discard_pile') or game.discard_pile is None:
-        game.discard_pile = []
-    game.discard_pile.append(ARIADNE)
     target_set['cards'].append(ARIADNE)
     target_set['created_at'] = datetime.utcnow().isoformat() + "Z"
 
@@ -155,25 +294,41 @@ def process_new_set(game, hand, player, request, first_type):
     apply_new_set(game, hand, player, request.card_ids, first_type)
 
     needed = 6 - len(hand.cards)
+    # Permitir robos manuales desde el deck tras jugar el set
+    # Rellenar la mano solo si el request indicó preferencia de robo
+    # (draw_source o draft_index). Si no se indicó, no se auto-repone
+    # completar la mano tras la jugada.
     if needed > 0:
-        replenish_hand(game, hand, needed)
+        try:
+            if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+                game.cartas_por_levantar = {}
+            set_cartas_por_levantar(game, player.id, needed)
+        except Exception:
+            # no bloquear la jugada si falla esta actualización
+            pass
 
     game.turn_phase = "discard_and_end_turn"
 
 
-def process_add_to_own_set(game, hand, target_set, request_card_ids):
+def process_add_to_own_set(game, hand, target_set, request_card_ids, draw_source=None, draft_index=None):
     add_cards_to_own_set(game, hand, target_set, request_card_ids)
     needed = 6 - len(hand.cards)
+    # Permitir robos manuales desde el deck tras añadir al set
     if needed > 0:
-        replenish_hand(game, hand, needed)
+        try:
+            if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+                game.cartas_por_levantar = {}
+            # establecer cuántas cartas puede robar este jugador manualmente
+            set_cartas_por_levantar(game, target_set.get('player_id', ''), needed)
+        except Exception:
+            pass
     game.turn_phase = "discard_and_end_turn"
 
 
-def process_add_ariadne(game, hand, target_set, player):
+def process_add_ariadne(game, hand, target_set, player, draw_source=None, draft_index=None):
     add_ariadne_to_other(game, hand, target_set, player)
-    needed = 6 - len(hand.cards)
-    if needed > 0:
-        replenish_hand(game, hand, needed)
+    # No se auto-repone la mano a menos que el jugador lo solicite explícitamente.
+    # Mantener compatible la firma pero evitar robar aquí silenciosamente.
     # mantener comportamiento adicional idéntico al previo: eliminar Another Victim y asegurar mano
     if 'Another Victim' in hand.cards:
         try:
@@ -181,11 +336,8 @@ def process_add_ariadne(game, hand, target_set, player):
         except ValueError:
             pass
         safe_flag_modified(hand, "cards")
-    while len(hand.cards) < 6 and hasattr(game, 'deck') and game.deck:
-        nueva_carta = game.deck.pop(0)
-        hand.cards.append(nueva_carta)
-        safe_flag_modified(game, "deck")
-        safe_flag_modified(hand, "cards")
+    # NOTE: comportamiento anterior llenaba la mano desde el mazo incondicionalmente.
+    # Eso se eliminó para asegurar que el jugador decida cuándo robar.
     if not hasattr(game, 'table_cards') or game.table_cards is None:
         game.table_cards = []
         safe_flag_modified(game, "table_cards")
@@ -197,6 +349,17 @@ def process_add_ariadne(game, hand, target_set, player):
     }
     game.table_cards.append(table_entry)
     safe_flag_modified(game, "table_cards")
+    # Permitir robos manuales desde el deck tras añadir a Ariadne
+    try:
+        needed = 6 - len(hand.cards)
+        if needed > 0:
+            if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+                game.cartas_por_levantar = {}
+            # Mantener el mismo comportamiento que otras rutas: almacenar la key como string
+            set_cartas_por_levantar(game, player.id, needed)
+    except Exception:
+        pass
+
     game.turn_phase = "discard_and_end_turn"
 
 
@@ -228,6 +391,12 @@ def process_existing_set(game, hand, player, request, non_jokers, jokers, target
             raise GameError("Solo puedes añadir detectives originales del mismo tipo (o Tommy/Tuppence entre sí) a tu set", code=400)
 
         add_cards_to_own_set(game, hand, target_set, request.card_ids)
+        # Reponer mano según la preferencia del jugador (si se indicó)
+        needed = 6 - len(hand.cards)
+        if needed > 0 and (getattr(request, 'draw_source', None) is not None or getattr(request, 'draft_index', None) is not None):
+            replenish_hand(game, hand, needed, preferred_source=getattr(request, 'draw_source', None), draft_indexes=getattr(request, 'draft_index', None))
+        # Después de añadir a un set propio, el jugador debe pasar a la fase de descarte y poder terminar el turno
+        game.turn_phase = "discard_and_end_turn"
         action = "add_to_own_set"
         cards = request.card_ids
 
@@ -244,6 +413,22 @@ def process_existing_set(game, hand, player, request, non_jokers, jokers, target
             raise GameError("Solo puedes añadir Ariadne Oliver a sets de detectives", code=400)
 
         add_ariadne_to_other(game, hand, target_set, player)
+        # Reponer mano según la preferencia del jugador (si se indicó)
+        needed = 6 - len(hand.cards)
+        if needed > 0 and (getattr(request, 'draw_source', None) is not None or getattr(request, 'draft_index', None) is not None):
+            replenish_hand(game, hand, needed, preferred_source=getattr(request, 'draw_source', None), draft_indexes=getattr(request, 'draft_index', None))
+        # Si el llamador no solicitó una fuente de robo explícita, permitir que el
+        # jugador robe manualmente estableciendo cartas_por_levantar para que pueda
+        # llamar a /deck/draw después. Esto refleja el comportamiento de nuevos sets.
+        try:
+            if needed > 0:
+                if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
+                    game.cartas_por_levantar = {}
+                set_cartas_por_levantar(game, player.id, needed)
+        except Exception:
+            pass
+        # Después de añadir Ariadne a otro jugador, el turno también debe pasar a la fase de descarte
+        game.turn_phase = "discard_and_end_turn"
         action = "add_ariadne_to_other"
         cards = [ARIADNE]
 
@@ -268,6 +453,11 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
             # nuevo set
             process_new_set(game, hand, player, request, first_type)
             try:
+                # Asegurar que cualquier cambio en turn_phase sea detectado
+                try:
+                    safe_flag_modified(game, "turn_phase")
+                except Exception:
+                    pass
                 await session.commit()
                 await session.refresh(hand)
                 await session.refresh(game)
@@ -290,6 +480,11 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
         # añadir a set existente
         result_info = process_existing_set(game, hand, player, request, non_jokers, jokers, target_idx)
         try:
+            # Asegurar persistencia de cambios en la fase
+            try:
+                safe_flag_modified(game, "turn_phase")
+            except Exception:
+                pass
             await session.commit()
             await session.refresh(hand)
             await session.refresh(game)

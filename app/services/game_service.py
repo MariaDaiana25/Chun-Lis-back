@@ -387,28 +387,6 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
         raise GameError("Debes descartar al menos una carta antes de pasar el turno.", code=400)
 
     try:
-    # Antes de terminar el turno, movemos al descarte las cartas que el jugador dejó visibles
-    # en la mesa (por ejemplo, la 'Another Victim' que se muestra en `game.table_cards`).
-    # De esta forma la carta queda visible mientras el jugador sigue en su turno y, al finalizar,
-    # pasa al `discard_pile` para mantener la coherencia del flujo de juego.
-        
-        if player_table_cards:
-            if not hasattr(game, 'discard_pile') or game.discard_pile is None:
-                game.discard_pile = []
-            for tc in player_table_cards:
-                # Si la entrada tiene sólo el nombre de la carta, la agregamos; si tiene estructura más rica,
-                # intentamos extraer la propiedad 'card'.
-
-                card_name = tc.get('card') if isinstance(tc, dict) else None
-                if card_name:
-                    game.discard_pile.append(card_name)
-                # Remover la entrada de table_cards
-                try:
-                    game.table_cards.remove(tc)
-                except ValueError:
-                    # Si no está (race), ignorar
-                    pass
-
         # Actualiza el índice de turno al siguiente jugador
         game.current_turn_index = (game.current_turn_index + 1) % len(game.turn_order)  # esto %(módulo) hace que cuando llegue al final, vuelva al principio.
         next_player_name = game.turn_order[game.current_turn_index]
