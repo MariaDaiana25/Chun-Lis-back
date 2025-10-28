@@ -2,7 +2,10 @@ from datetime import datetime
 from typing import List
 
 from app.utils.sqlalchemy_safe import safe_flag_modified
-from app.services.helpers.play_set_helpers import replenish_hand, set_cartas_por_levantar
+from app.services.helpers.play.play_set_utils import set_cartas_por_levantar
+from app.services.helpers.steal.steal_set_utils import transfer_set_ownership
+from app.services.helpers.validation.validation_helpers import validate_steal_request
+from app.services.helpers.effects.card_effects import effect_another_victim
 from app.services.exceptions import GameError
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
@@ -16,76 +19,28 @@ import traceback
 import sys
 
 
-def validate_steal_request(game, player, hand, request, target_player) -> None:
-    """Valida las precondiciones para robar un set. Lanza GameError si falla."""
-    if not game:
-        raise GameError("Partida no encontrada", code=404)
-    if not game.started:
-        raise GameError("La partida no ha comenzado", code=400)
-    if not player or player.game_id != getattr(game, 'id', None):
-        raise GameError("Jugador no está en la partida", code=404)
-    if hasattr(game, 'turn_order') and hasattr(game, 'current_turn_index'):
-        current_player_name = game.turn_order[game.current_turn_index]
-        if player.name != current_player_name:
-            raise GameError(f"No es tu turno para jugar 'Another Victim' (turno actual: {current_player_name})", code=403)
-        current_phase = getattr(game, 'turn_phase', None)
-        if current_phase != "main_action":
-            raise GameError(f"La carta 'Another Victim' debe jugarse durante tu acción principal (fase actual: {current_phase})", code=400)
-    if not hand or 'Another Victim' not in hand.cards:
-        raise GameError("Debes jugar la carta 'Another Victim' para robar un set", code=400)
-    if not target_player or target_player.game_id != getattr(game, 'id', None):
-        raise GameError("Jugador objetivo no está en la partida", code=404)
-    if player.id == target_player.id:
-        raise GameError("No puedes robarte a ti mismo", code=400)
-    if not hasattr(game, 'played_sets') or not game.played_sets:
-        raise GameError("No hay sets jugados en la partida", code=409)
-    if request.set_index < 0 or request.set_index >= len(game.played_sets):
-        raise GameError("Índice de set inválido", code=409, data={"played_sets": game.played_sets})
-    target_set = game.played_sets[request.set_index]
-    if target_set.get('player_id') != target_player.id:
-        raise GameError("El set no pertenece al jugador objetivo", code=400)
-
-
-def perform_steal(game, hand, player, target_player, set_index, preferred_source: list | str | None = None, draft_index: int | list[int] | None = None) -> dict:
+async def perform_steal(game, hand, player, target_player, set_index, preferred_source: list | str | None = None, draft_index: int | list[int] | None = None, session=None) -> dict:
     """
-    Realiza la lógica de robar un set: cambia la propiedad del set, marca metadatos,
-    remueve 'Another Victim' de la mano, rellena la mano desde el deck y registra
-    la carta visible en `game.table_cards`.
-    Retorna un dict con la información mínima (p. ej. cartas robadas).
+    Orquesta el robo de set: delega la transferencia de propiedad, aplica efecto especial,
+    repone mano si corresponde y registra la carta visible en la mesa.
     """
-    target_set = game.played_sets[set_index]
+    # Transferir propiedad y actualizar metadatos del set robado
+    transfer_set_ownership(game, set_index, player, target_player)
 
-    original_owner = target_player.name if getattr(target_player, 'name', None) else target_set.get('player_name')
-    target_set['player_id'] = player.id
-    target_set['player_name'] = player.name
-    target_set['stolen_from'] = target_player.id
-    target_set['stolen_from_name'] = original_owner
-    target_set['stolen_at'] = datetime.utcnow().isoformat() + "Z"
-    target_set['stolen'] = True
-    target_set['usable_from_turn'] = game.current_turn_index if hasattr(game, 'current_turn_index') else None
-    safe_flag_modified(game, "played_sets")
-
-    # Quitar 'Another Victim' de la mano
-    try:
-        hand.cards.remove('Another Victim')
-    except ValueError:
-        pass
-    safe_flag_modified(hand, "cards")
+    # Aplicar efecto especial (remover 'Another Victim' de la mano, etc.)
+    effect_another_victim(game, hand, player)
 
     # Rellenar mano hasta 6 SOLO si el request explícitamente indicó una preferencia
-    # (draw_source o draft_index). Si no se indicó, no se auto-repone: el jugador
-    # elige de donde quiere reponer (mazo regular o del draft)
     needed = 6 - len(hand.cards)
     drawn = []
-    if needed > 0 and (preferred_source is not None or draft_index is not None):
-
-        drawn = replenish_hand(game, hand, needed, preferred_source=preferred_source, draft_indexes=draft_index)
+    if needed > 0 and (preferred_source is not None or draft_index is not None) and session is not None:
+        from app.services.helpers.play_set_helpers import replenish_hand_async
+        drawn = await replenish_hand_async(game.id, player.id, session, needed, preferred_source=preferred_source, draft_indexes=draft_index)
 
     # Registrar carta visible en la mesa (table_cards)
     if not hasattr(game, 'table_cards') or game.table_cards is None:
         game.table_cards = []
         safe_flag_modified(game, "table_cards")
-
 
     table_entry = {
         "card": "Another Victim",
@@ -93,16 +48,16 @@ def perform_steal(game, hand, player, target_player, set_index, preferred_source
         "player_name": player.name,
         "played_at": datetime.utcnow().isoformat() + "Z"
     }
+    game.table_cards.append(table_entry)
+    safe_flag_modified(game, "table_cards")
 
+    # Si no se repuso la mano automáticamente, dejar cartas_por_levantar para que el jugador elija
     try:
         needed = 6 - len(hand.cards)
         if needed > 0:
             set_cartas_por_levantar(game, player.id, needed)
     except Exception:
         pass
-
-    game.table_cards.append(table_entry)
-    safe_flag_modified(game, "table_cards")
 
     # Cambiar fase
     game.turn_phase = "discard_and_end_turn"
@@ -127,7 +82,7 @@ async def orchestrate_steal_set(session: Any, game_id: str, request) -> StealSet
 
     try:
         validate_steal_request(game, player, hand, request, target_player)
-        info = perform_steal(game, hand, player, target_player, request.set_index, preferred_source=getattr(request, 'draw_source', None), draft_index=getattr(request, 'draft_index', None))
+        info = await perform_steal(game, hand, player, target_player, request.set_index, preferred_source=getattr(request, 'draw_source', None), draft_index=getattr(request, 'draft_index', None), session=session)
 
         try:
             await session.commit()
@@ -163,8 +118,6 @@ async def orchestrate_steal_set(session: Any, game_id: str, request) -> StealSet
         raise
     except Exception as exc:
         await session.rollback()
-
         tb = traceback.format_exc()
         print("[orchestrate_steal_set] Exception:\n", tb, file=sys.stderr)
-
         raise GameError(f"Error al orquestar robo de set: {exc.__class__.__name__}: {str(exc)}", code=500) from exc
