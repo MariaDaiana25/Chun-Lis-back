@@ -16,7 +16,8 @@ from app.schemas.schemas import (
     PlaySetRequest,
     StealSetRequest,StealSetResponse,
     TakeDraftCardRequest,TakeDraftCardResponse,
-    SelectTargetResponse, SelectTargetRequest
+    SelectTargetResponse, SelectTargetRequest,
+    QuitGameLobbyRequest, QuitGameLobbyResponse
 )
 
 
@@ -37,8 +38,8 @@ from app.services.game_service import (
     get_played_sets_logic,
     steal_set_logic,
     take_card_from_draft_logic,
-    select_target_player_logic
-    )
+    select_target_player_logic,
+    quit_game_lobby_logic,)
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
 from app.models.game_model import Game
@@ -280,3 +281,11 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
         logging.info(f"Limpieza de WebSocket completada para {name}")
+
+@router.post("/game/{game_id}/leave", response_model=QuitGameLobbyResponse, status_code=status.HTTP_200_OK)
+async def quit_game_lobby(player_id:int, game_id:str, session: AsyncSession)-> QuitGameLobbyResponse:
+    try:
+        request = QuitGameLobbyRequest(player_id=player_id, game_id=game_id)
+        return await quit_game_lobby_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
