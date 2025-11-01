@@ -17,7 +17,8 @@ from app.schemas.schemas import (
     StealSetRequest, StealSetResponse,
     TakeDraftCardRequest, TakeDraftCardResponse,
     SelectTargetResponse, SelectTargetRequest,
-    QuitGameLobbyRequest, QuitGameLobbyResponse
+    QuitGameLobbyRequest, QuitGameLobbyResponse,
+    CancelGameLobbyRequest, CancelGameLobbyResponse
     )
 from app.models.game_model import Game
 from app.models.player_model import Player
@@ -1216,3 +1217,34 @@ async def quit_game_lobby_logic(request: QuitGameLobbyRequest, session: AsyncSes
         "players": [p.name for p in game.players]
     })
     return QuitGameLobbyResponse(success=True)
+
+async def cancel_game_lobby_logic(request: CancelGameLobbyRequest, session: AsyncSession) -> CancelGameLobbyResponse:
+    result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    host = await session.get(Player, request.host_id)
+
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if game.started:
+        raise GameError("La partida ya ha comenzado", code=400)
+    if not host or host.id != game.host_id:
+        raise GameError("Solo el host puede cancelar la partida", code=403)
+    
+    try:
+        for player in game.players:
+            player.game_id = None
+
+        await session.delete(game)
+        await session.commit()
+
+        await manager.broadcast(request.game_id, {
+            "event": "game_cancelled",
+            "message": "El host ha cancelado la partida.",
+            "game_id": request.game_id
+        })
+
+        return CancelGameLobbyResponse(success=True)
+
+    except Exception as e:
+        await session.rollback()
+        raise GameError("Error al cancelar la partida", code=500) from e
