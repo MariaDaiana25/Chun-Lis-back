@@ -167,3 +167,10 @@ class SelectTargetResponse(BaseModel):
     player_id: int
     target_id: int
 
+
+class QuitGameLobbyRequest(BaseModel):
+    player_id: int
+    game_id: str
+
+class QuitGameLobbyResponse(BaseModel):
+    success: bool

@@ -16,7 +16,8 @@ from app.schemas.schemas import (
     PlaySetRequest, PlaySetResponse,
     StealSetRequest, StealSetResponse,
     TakeDraftCardRequest, TakeDraftCardResponse,
-    SelectTargetResponse, SelectTargetRequest
+    SelectTargetResponse, SelectTargetRequest,
+    QuitGameLobbyRequest, QuitGameLobbyResponse
     )
 from app.models.game_model import Game
 from app.models.player_model import Player
@@ -1184,3 +1185,34 @@ async def select_target_player_logic(request: SelectTargetRequest, session: Asyn
         await session.rollback()
         raise GameError("Error al seleccionar un (jugador) objetivo", code=500) from exc
 
+
+async def quit_game_lobby_logic(request: QuitGameLobbyRequest, session: AsyncSession) -> QuitGameLobbyResponse:
+    #Permite a un jugador salir de la sala de juego antes de que inicie la partida
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    player = await session.get(Player, request.player_id)
+
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if game.started:
+        raise GameError("La partida ya ha comenzado", code=400)
+    if not player or player.game_id != request.game_id:
+        raise GameError("Bad Request", code=404)
+    if request.player_id == game.host_id:
+        raise GameError("El host no puede salir de la sala antes de iniciar la partida", code=403)
+    
+    player_name = player.name
+    player_id = request.player_id
+
+    player.game_id = None
+
+    await session.commit()
+    await session.refresh(game)
+
+    await manager.broadcast(request.game_id, {
+        "event": "player_left",
+        "player": player_name,
+        "id": player_id,
+        "players": [p.name for p in game.players]
+    })
+    return QuitGameLobbyResponse(success=True)
