@@ -174,3 +174,10 @@ class QuitGameLobbyRequest(BaseModel):
 
 class QuitGameLobbyResponse(BaseModel):
     success: bool
+
+class CancelGameLobbyRequest(BaseModel):
+    host_id: int
+    game_id: str
+
+class CancelGameLobbyResponse(BaseModel):
+    success: bool

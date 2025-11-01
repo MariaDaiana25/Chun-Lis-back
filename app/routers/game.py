@@ -17,13 +17,15 @@ from app.schemas.schemas import (
     StealSetRequest,StealSetResponse,
     TakeDraftCardRequest,TakeDraftCardResponse,
     SelectTargetResponse, SelectTargetRequest,
-    QuitGameLobbyRequest, QuitGameLobbyResponse
+    QuitGameLobbyRequest, QuitGameLobbyResponse,
+    CancelGameLobbyRequest, CancelGameLobbyResponse
 )
 
 
 from app.schemas.deck_schema import DeckResponse
 
 from app.services.game_service import (
+    cancel_game_lobby_logic,
     get_deck_top_cards_logic,
     join_game_logic,
     list_games_logic,
@@ -289,3 +291,12 @@ async def quit_game_lobby(player_id:int, game_id:str, session: AsyncSession)-> Q
         return await quit_game_lobby_logic(request, session)
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
+    
+@router.post("/game/{game_id}/cancel", response_model=CancelGameLobbyResponse, status_code=status.HTTP_200_OK)
+async def cancel_game_lobby(host_id:int, game_id:str, session: AsyncSession)-> CancelGameLobbyResponse:
+    try:
+        request = CancelGameLobbyRequest(host_id=host_id, game_id=game_id)
+        return await cancel_game_lobby_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+
