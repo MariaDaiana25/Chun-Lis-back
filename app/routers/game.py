@@ -284,16 +284,16 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
         manager.disconnect(game_id, websocket)
         logging.info(f"Limpieza de WebSocket completada para {name}")
 
-@router.post("/game/{game_id}/leave", response_model=QuitGameLobbyResponse, status_code=status.HTTP_200_OK)
-async def quit_game_lobby(player_id:int, game_id:str, session: AsyncSession)-> QuitGameLobbyResponse:
+@router.post("/{game_id}/leave", response_model=QuitGameLobbyResponse, status_code=status.HTTP_200_OK)
+async def quit_game_lobby(player_id:int, game_id:str, session: AsyncSession = Depends(get_session))-> QuitGameLobbyResponse:
     try:
         request = QuitGameLobbyRequest(player_id=player_id, game_id=game_id)
         return await quit_game_lobby_logic(request, session)
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
     
-@router.post("/game/{game_id}/cancel", response_model=CancelGameLobbyResponse, status_code=status.HTTP_200_OK)
-async def cancel_game_lobby(host_id:int, game_id:str, session: AsyncSession)-> CancelGameLobbyResponse:
+@router.post("/{game_id}/cancel", response_model=CancelGameLobbyResponse, status_code=status.HTTP_200_OK)
+async def cancel_game_lobby(host_id:int, game_id:str, session: AsyncSession = Depends(get_session))-> CancelGameLobbyResponse:
     try:
         request = CancelGameLobbyRequest(host_id=host_id, game_id=game_id)
         return await cancel_game_lobby_logic(request, session)
