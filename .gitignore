@@ -25,5 +25,6 @@ dist/
 
 # Otros
 test.db
+pytest.ini
 htmlcov/
 .coverage
