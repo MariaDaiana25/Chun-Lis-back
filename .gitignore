@@ -25,3 +25,5 @@ dist/
 
 # Otros
 test.db
+htmlcov/
+.coverage

@@ -38,8 +38,8 @@ from app.utils.set_utils import (
     #ARIADNE,
 )
 from sqlalchemy.orm import selectinload
-from app.services.helpers.play_set_helpers import orchestrate_play_set
-from app.services.helpers.steal_set_helpers import orchestrate_steal_set
+from app.services.helpers.play.play_set_helpers import orchestrate_play_set
+from app.services.helpers.steal.steal_set_helpers import orchestrate_steal_set
 import uuid
 from datetime import datetime
 from app.schemas.deck_schema import DeckResponse

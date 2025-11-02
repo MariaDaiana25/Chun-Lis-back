@@ -1,134 +1,69 @@
-TESTING.md
-````markdown
-TESTING.md
-============
+# TESTING — Informe técnico
 
-Guía rápida de testing para este repositorio
--------------------------------------------
 
-Esta guía resume las convenciones que seguimos para los tests en este proyecto, adaptadas de "Writing Pretty Code — Testing" y aplicadas al código existente.
+Documento técnico que describe la organización, convenciones y prácticas de testing en este repositorio. Está pensado como referencia para desarrolladores que deban añadir o mantener tests.
 
-Principios clave
-- Fixtures reutilizables (poner en `app/tests/conftest.py`). Ejemplo: `game_and_hand` para crear una partida, jugador y mano.
-- Tests unitarios rápidos en `app/tests/unit/`. Tests de integración (BD, websockets reales) en `app/tests/integration/` o marcados con `@pytest.mark.integration`.
-- Evitar `@patch` como decorador en la definición de la prueba. En su lugar usar `with patch(...)` dentro del test o fixtures/context managers reutilizables.
-- No comprobar mensajes literales salvo cuando la semántica exacta del mensaje es parte del contrato; preferir comprobaciones estructurales (estado del juego, sets, listas, flags).
-- Crear mocks/factories reutilizables para objetos de prueba en `app/tests/mocks/`.
+Alcance
+-------
 
-Cómo correr los tests (entorno Windows / PowerShell)
+- Convenciones y estructura para tests unitarios relacionados con los helpers de servicios (principalmente en `app/services/helpers`).
+- Ubicaciones de fixtures, mocks y factories centralizadas.
+- Recomendaciones para distinguir unit tests de integration tests.
 
-1. Activar el virtualenv:
+Resumen de cambios aplicados
+---------------------------
 
-```powershell
-.\venv\Scripts\Activate.ps1
-```
+- Reorganización de tests por dominio funcional (por ejemplo: `play`, `steal`, `validation`).
+- Centralización de fixtures y factories en `app/tests/conftest.py` y `app/tests/mocks/`.
+- Sustitución de placeholders por tests deterministas en rutas críticas (p. ej. ramas Ariadne, reposición de mano).
+- Eliminación de duplicados y normalización de nombres de archivos de test.
 
-2. Instalar dependencias (si no están en el venv):
+Estructura del repositorio:
+-----------------------------------------------
 
-```powershell
-python -m pip install -r requirements.txt
-```
+- Fixtures compartidas: `app/tests/conftest.py`
+- Mocks y factories: `app/tests/mocks/`
+- Tests unitarios agrupados por tema: `app/tests/unit/services/helpers/<tema>/`
+- Tests de integración (cuando aplican): `app/tests/integration/` o archivos marcados con `@pytest.mark.integration`
 
-3. Ejecutar todos los tests:
+Convenciones y buenas prácticas:
+----------------------------------------------
 
-```powershell
-python -m pytest -q
-```
+1. Nombres y organización
+   - Archivo: `test_<comportamiento>.py`.
+   - Carpeta por dominio funcional: p.ej. `play`, `steal`, `validation`.
 
-4. Ejecutar un solo archivo o test:
+2. Fixtures y reutilización
+   - Declarar fixtures reutilizables en `app/tests/conftest.py`.
+   - Reusar factories desde `app/tests/mocks/` para evitar setups duplicados.
 
-```powershell
-python -m pytest -q app/tests/unit/test_play_set.py
-python -m pytest -q app/tests/unit/test_play_set.py::test_play_set_logic_creates_set_and_refills_hand
-```
+3. Aislamiento y mocks
+   - Mockear efectos externos (websockets, BD, servicios externos) con objetos en `app/tests/mocks/`.
+   - En unit tests, mockear interacciones I/O para mantener ejecución determinista.
 
-Convenciones de tests (ejemplos)
+4. Aserciones y robustez
+   - Preferir comprobaciones estructurales (listas, sets, códigos, estados) sobre comparaciones textuales exactas.
 
-- Fixtures: declarar fixtures compactas en `app/tests/conftest.py`. Ejemplo: `game_and_hand` devuelve un dict con `session`, `game`, `hand`, `player`.
-- Parches: para prevenir side-effects en websockets usa `with patch("app.utils.websockets_manager.manager.broadcast"):` dentro del test o usa el helper `patch_broadcast()` (ver `app/tests/mocks/broadcast_mocks.py`).
-- Factories: usar `app/tests/mocks/play_set_factories.py` para crear jugadores/manos/partidas con valores deterministas (ids fijos, `cartas_por_levantar` inicializado, etc.).
-- Aserciones: evita comparar strings exactos en excepciones; en su lugar: `with pytest.raises(GameError):` y/o `assert "comodines" in str(excinfo.value).lower()` cuando el texto sea relevante.
+5. Diferenciación Unit
+   - Tests unitarios: `app/tests/unit/`.
 
-Buenas prácticas antes de commitear
+Guía rápida para contribuir un test (técnica)
+-----------------------------------------
 
-- Ejecuta `pytest` localmente y asegúrate de que los tests unit pasen.
-- Haz commits pequeños por lote de tests refactorizados (p.ej. "tests(play_set): refactor usando fixture game_and_hand").
-- Añade tests nuevos siguiendo las mismas fixtures y mocks.
+1. Identificar el dominio funcional y la carpeta destino bajo `app/tests/unit/services/helpers/`.
+2. Crear `test_<comportamiento>.py` y reutilizar fixtures/factories de `conftest.py` y `app/tests/mocks/`.
+3. Mockear únicamente lo necesario. Mantener el test breve y determinista.
+4. Añadir comentarios breves explicando el caso cuando sea necesario.
 
-Notas sobre integración con el repo 'codigo-bonito'
+Notas de mantenimiento
+---------------------
 
-Hemos adaptado la convención de `testing/` del repo de referencia manteniendo los tests dentro de `app/tests/` (menos riesgos en imports). La estructura actual recomendada es:
+- Consolidar fixtures duplicadas en `conftest.py` cuando se detecten patrones repetidos.
+- Al introducir tests de integración, documentar las dependencias externas y marcarlos apropiadamente.
+- Revisar y actualizar `app/tests/mocks/` si cambian las interfaces de servicios externos.
 
-- app/tests/
-  - unit/            # tests rápidos, puros, usan mocks
-  - integration/     # tests que tocan DB o redes (larga duración)
-  - mocks/           # factories y mocks reutilizables
-  - conftest.py      # fixtures globales
+Referencias
+----------
 
-Patrón para mocks de websockets
+- Principios consultados: "Writing Pretty Code — Testing" (patrones y criterios organizativos usados como referencia).
 
-Preferimos parchear el broadcast dentro del test con un context manager:
-
-```python
-from unittest.mock import patch
-
-async def test_algo(game_and_hand):
-    session = game_and_hand['session']
-    with patch('app.utils.websockets_manager.manager.broadcast') as mock_broadcast:
-        # ejecutar lógica que llama a manager.broadcast
-        result = await play_set_logic(request, session)
-        mock_broadcast.assert_called()
-```
-
-O usar el helper `app/tests/mocks/broadcast_mocks.py` para evitar repetir la ruta del patch.
-
-Marcadores (markers)
-
-Usar `@pytest.mark.integration` para marcar tests de integración. En CI, puede separarse la ejecución de unit/integration.
-
-Cómo ejecutar tests localmente (PowerShell)
-
-Instalar dependencias (si usas venv):
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m pip install pytest pytest-asyncio
-```
-
-Ejecutar todos los tests:
-
-```powershell
-python -m pytest -q
-```
-
-Ejecutar tests unit:
-
-```powershell
-python -m pytest -q app/tests/unit
-```
-
-Ejecutar integration tests (requiere setear la variable de entorno):
-
-```powershell
-$env:RUN_INTEGRATION = "1"
-python -m pytest -q app/tests/integration
-Remove-Item Env:RUN_INTEGRATION
-```
-
-Buenas prácticas para nuevos tests
-
-- Reusar fixtures de `conftest.py` (ej. `game_and_hand`) en lugar de replicar setups.
-- Parchear side-effects con context managers y asertar sobre el mock cuando sea relevante.
-- Mantener tests pequeños, deterministas y rápidos; si un test requiere la base de datos real o redes, marcarlo como integración.
-
-Siguientes pasos sugeridos
-
-1. Documentar las convenciones actuales (hecho en este archivo).
-2. Migrar tests por lotes a `app/tests/unit/` o `app/tests/integration/` según correspondan (3–5 tests por lote).
-3. (Opcional) Añadir Makefile/targets similares al repo "codigo-bonito" para ejecutar unit/integration/e2e.
-
-Contacto
-
-Si querés, puedo aplicar la migración del resto de tests (por ejemplo mover `test_steal_set.py` a integration) y validar la suite completa. Dame OK y lo hago.

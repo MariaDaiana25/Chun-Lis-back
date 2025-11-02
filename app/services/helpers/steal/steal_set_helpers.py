@@ -34,7 +34,7 @@ async def perform_steal(game, hand, player, target_player, set_index, preferred_
     needed = 6 - len(hand.cards)
     drawn = []
     if needed > 0 and (preferred_source is not None or draft_index is not None) and session is not None:
-        from app.services.helpers.play_set_helpers import replenish_hand_async
+        from app.services.helpers.play.play_set_helpers import replenish_hand_async
         drawn = await replenish_hand_async(game.id, player.id, session, needed, preferred_source=preferred_source, draft_indexes=draft_index)
 
     # Registrar carta visible en la mesa (table_cards)
