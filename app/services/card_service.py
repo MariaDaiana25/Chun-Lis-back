@@ -11,6 +11,7 @@ from app.schemas.card_schema import (DrawFromDeckRequest, DrawFromDeckResponse,
                                      DrawCardRequest, DrawCardResponse,
                                      LastDiscardedCardsRequest, LastDiscardedCardsResponse)
 from app.utils.websockets_manager import manager
+from app.utils.sqlalchemy_safe import safe_flag_modified
 
 
 async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: AsyncSession) -> DrawFromDeckResponse:
@@ -45,6 +46,13 @@ async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: As
     # REFRESH para asegurar que cartas_por_levantar esté actualizado
     await session.refresh(game)
 
+    # DEBUG: mostrar el estado de cartas_por_levantar y player id para diagnosticar
+    try:
+        print(f"[DEBUG draw_from_deck] game_id={game.id} cartas_por_levantar={repr(getattr(game, 'cartas_por_levantar', None))} player_id={player.id}")
+    except Exception:
+        # no bloquear en producción por el logging de diagnóstico
+        pass
+
     # Validar que hay cartas en el mazo
     if not game.deck or len(game.deck) == 0:
         raise GameError("No hay cartas en el mazo", code=400)
@@ -59,8 +67,14 @@ async def draw_from_deck(game_id: str, request: DrawFromDeckRequest, session: As
         
         raise GameError("No puedes levantar más cartas este turno", code=400)
     # Permitir solo levantar una carta por llamada
-    added_card = game.deck.pop(0)
+    main = getattr(game, 'deck', []) or []
+    if not main:
+        raise GameError("No hay cartas en el mazo", code=400)
+    added_card = main.pop(0)
+    game.deck = main
+    safe_flag_modified(game, "deck")
     hand.cards.append(added_card)
+    safe_flag_modified(hand, "cards")
     game.cartas_por_levantar[str(player.id)] -= 1
     
     # Si ya levantó todas las que podía, pasar a discard_and_end_turn

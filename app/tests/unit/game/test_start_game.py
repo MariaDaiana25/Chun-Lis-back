@@ -62,7 +62,11 @@ async def test_start_game_success():
     # El primer execute es para la partida, los siguientes para las manos
     mock_session.execute.side_effect = [mock_result_game, mock_result_hand, mock_result_hand, mock_result_hand]
 
-    with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock):
+    # Patch the deck generators to deterministic large decks so the logic
+    # has enough cards for the 6-player scenario and the test is stable.
+    with patch("app.services.game_service.generar_mazo_inicial", return_value=[f"Card{i}" for i in range(1,200)]), \
+         patch("app.services.game_service.generar_mazo_secretos_por_jugadores", return_value=["Secret"]*16 + ["You're the Murderer!!", "You're the Accomplice!"]), \
+         patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock):
         response = await start_game_logic("game1", request, mock_session)
 
     assert response.id == "game1"
@@ -193,7 +197,9 @@ async def test_start_game_turn_order_calculation():
     mock_session.add = MagicMock()  # Fix: Agregar mock para session.add
     mock_session.commit = AsyncMock()
     
-    with patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock):
+    with patch("app.services.game_service.generar_mazo_inicial", return_value=[f"Card{i}" for i in range(1,200)]), \
+         patch("app.services.game_service.generar_mazo_secretos_por_jugadores", return_value=["Secret"]*16 + ["You're the Murderer!!", "You're the Accomplice!"]), \
+         patch("app.services.game_service.manager.broadcast", new_callable=AsyncMock):
         response = await start_game_logic("game1", request, mock_session)
         
         # Verificar que el primer jugador en el orden de turnos sea el más cercano a AC
