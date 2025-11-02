@@ -164,3 +164,29 @@ class StealSetResponse(BaseModel):
     message: str
     played_sets: list[dict] | None = None
     player_hand: list[str] | None = None
+
+
+class SelectTargetRequest(BaseModel):
+    game_id: str
+    player_id: int
+    target_id: int
+    
+class SelectTargetResponse(BaseModel):
+    succes: bool 
+    player_id: int
+    target_id: int
+
+
+class QuitGameLobbyRequest(BaseModel):
+    player_id: int
+    game_id: str
+
+class QuitGameLobbyResponse(BaseModel):
+    success: bool
+
+class CancelGameLobbyRequest(BaseModel):
+    host_id: int
+    game_id: str
+
+class CancelGameLobbyResponse(BaseModel):
+    success: bool

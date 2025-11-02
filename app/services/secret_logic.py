@@ -7,6 +7,7 @@ from app.services.exceptions import GameError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.utils.websockets_manager import manager
+from app.utils.sqlalchemy_safe import safe_flag_modified
 
 from app.models.game_model import Game
 from app.models.player_model import Player
@@ -29,17 +30,38 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
     if player is None:
         raise GameError(f"Player {request.player_id} not found")
 
+    # Validación: debe venir secret O secret_index (no ambos, no ninguno)
+    if (request.secret is None and request.secret_index is None) or \
+       (request.secret is not None and request.secret_index is not None):
+        raise GameError("Provide either 'secret' or 'secret_index', but not both")
+
     revealed_secret = None
     player_key = str(request.player_id)
     game.secretos_por_jugador.setdefault(player_key, [])
     player.revealed_secrets.setdefault(player_key, [])
 
-    for secret in list(game.secretos_por_jugador.get(player_key, [])):
-        if secret == request.secret:
-            game.secretos_por_jugador[player_key].remove(secret)
-            player.revealed_secrets[player_key].append(secret)
-            revealed_secret = secret
-            break
+    player_secrets = game.secretos_por_jugador.get(player_key, [])
+
+    if request.secret_index is not None:
+        # Revelar por índice
+        idx = int(request.secret_index)
+        if idx < 0 or idx >= len(player_secrets):
+            raise GameError(f"Secret index {idx} out of range for player {request.player_id}")
+        revealed_secret = player_secrets.pop(idx)
+        player.revealed_secrets[player_key].append(revealed_secret)
+        safe_flag_modified(game, "secretos_por_jugador")
+        safe_flag_modified(player, "revealed_secrets")
+    else:
+        # Revelar por string (lógica original)
+        for secret in list(player_secrets):
+            if secret == request.secret:
+                player_secrets.remove(secret)
+                player.revealed_secrets[player_key].append(secret)
+                revealed_secret = secret
+                break
+        safe_flag_modified(game, "secretos_por_jugador")
+        safe_flag_modified(player, "revealed_secrets")
+    
     # Verificar que el jugador ha revelado todos sus secretos
     if not game.secretos_por_jugador.get(str(request.player_id)):
         player.is_in_social_disgrace = True
@@ -50,7 +72,7 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
     
     # Verificar si se ha revelado secreto de asesino o complice
     if revealed_secret == MURDERER:
-        await finish_game_logic(game, player, session)
+        await finish_game_logic(game.id, session)
 
     if revealed_secret in ACCOMPLICE_VARIANTS:
         player.forever_disgraced = True
@@ -89,6 +111,8 @@ async def hide_secret_logic(request: HideSecretRequest, session: AsyncSession)->
     try:
         player.revealed_secrets[str(request.player_id)].remove(request.secret)
         game.secretos_por_jugador.setdefault(str(request.player_id), []).append(request.secret)
+        safe_flag_modified(player, "revealed_secrets")
+        safe_flag_modified(game, "secretos_por_jugador")
 
         if player.is_in_social_disgrace:
             player.is_in_social_disgrace = False
@@ -126,6 +150,7 @@ async def steal_secret_logic(request: StealSecretRequest, session: AsyncSession)
             raise GameError(f"Secret {request.secret} not found for player {request.destination_player}")
 
         game.secretos_por_jugador.setdefault(str(request.origin_player), []).append(secret_stolen)
+        safe_flag_modified(game, "secretos_por_jugador")
 
         if not game.secretos_por_jugador.get(str(request.destination_player)):
             destination_player.is_in_social_disgrace = True

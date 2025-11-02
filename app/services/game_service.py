@@ -7,23 +7,18 @@ from sqlalchemy.future import select
 from app.schemas.schemas import (
     JoinGameRequest,
     GameStateResponse,
-    StartGameRequest,
-    StartGameResponse,
-    EndTurnRequest,
-    EndTurnResponse,
-    GameCreateRequest,
-    GameCreateResponse,
+    StartGameRequest, StartGameResponse,
+    EndTurnRequest, EndTurnResponse,
+    GameCreateRequest, GameCreateResponse,
     TurnInfoResponse,
-    PassActionRequest,
-    PassActionResponse,
-    GetDeckTopRequest,
-    GetDeckTopResponse,
-    PlaySetRequest,
-    PlaySetResponse,
-    StealSetRequest,
-    StealSetResponse,
-    TakeDraftCardRequest,
-    TakeDraftCardResponse
+    PassActionRequest, PassActionResponse,
+    GetDeckTopRequest, GetDeckTopResponse,
+    PlaySetRequest, PlaySetResponse,
+    StealSetRequest, StealSetResponse,
+    TakeDraftCardRequest, TakeDraftCardResponse,
+    SelectTargetResponse, SelectTargetRequest,
+    QuitGameLobbyRequest, QuitGameLobbyResponse,
+    CancelGameLobbyRequest, CancelGameLobbyResponse
     )
 from app.models.game_model import Game
 from app.models.player_model import Player
@@ -531,6 +526,23 @@ async def get_turn_info_logic(game_id: str, session: AsyncSession) -> TurnInfoRe
         total_players=len(game.players)
     )
 
+
+async def delete_players_and_game(game: Game, session: AsyncSession) -> None:
+    result_players = await session.execute(select(Player).where(Player.game_id == game.id))
+    players = result_players.scalars().all()
+    for player in players:
+        player.game_id = None
+
+    result_hands = await session.execute(select(Hand).where(Hand.game_id == game.id))
+    hands = result_hands.scalars().all()
+    for hand in hands:
+        await session.delete(hand)
+
+    await session.flush()
+    await session.delete(game)
+    await session.commit()
+
+
 async def finish_game_logic(game_id: str, session: AsyncSession):
     """
     Finaliza la partida indicada por game_id.
@@ -541,51 +553,55 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
     game = result.scalars().first()
     if not game:
         raise GameError("Partida no encontrada", code=404)
-
-    # 2. Verificar si el mazo está vacío
-    if len(game.deck) != 0:
-        raise GameError("La partida no puede finalizar porque el mazo aún tiene cartas.", code=400)
-    if len(game.deck) == 0:
-
-        # Determinar ganador según las reglas del juego
-        asesino_nombre = None
-        for player_id, secretos in game.secretos_por_jugador.items():
-            if "You're the Murderer!!" in secretos:
-                asesino = await session.get(Player, player_id)
-                asesino_nombre = asesino.name if asesino else None
-                break
-
-
-
-        # Desvincular jugadores de la partida
-        result_players = await session.execute(select(Player).where(Player.game_id == game_id))
-        players = result_players.scalars().all()
-        for player in players:
-            player.game_id = None
-
-
-        # Eliminar manos asociadas a la partida
-        result_hands = await session.execute(select(Hand).where(Hand.game_id == game_id))
-        hands = result_hands.scalars().all()
-        for hand in hands:
-            await session.delete(hand)
-
-        # Se asegura que los cambios se reflejen antes de eliminar la partida
-        await session.flush()
-
-        # Eliminar la partida de la base de datos
-        await session.delete(game)
-        await session.commit()
-        return {
-            "success": True,
-            "winner": asesino_nombre,
-            "reason": "The Murderer Escapes!",
-            "message": f"Partida finalizada. Ganador: {asesino_nombre if asesino_nombre else 'Desconocido'}"
-        }
     
+    asesino = None
+    asesino_nombre = None
+    
+    secretos_por_jugador = getattr(game, 'secretos_por_jugador', {}) or {}
+    for player_id, secretos in secretos_por_jugador.items():
+        if secretos and "You're the Murderer!!" in secretos:
+            asesino = await session.get(Player, player_id)
+            asesino_nombre = asesino.name if asesino else None
 
+    if len(game.deck) == 0:
+        # Caso gana el asesino
+            await delete_players_and_game(game, session)
 
+            #msj WS
 
+            return {
+                "success": True,
+                "winner": asesino_nombre,
+                "reason": "The Murderer Escapes!",
+                "message": f"Partida finalizada. Ganador: {asesino_nombre if asesino_nombre else 'Desconocido'}"
+            }
+
+    else:
+        result_players = await session.execute(select(Player).where(Player.game_id == game.id))
+        players = result_players.scalars().all()
+        if (asesino != None):
+            if all(is_in_social_disgrace := True in p.is_in_social_disgrace for p in players if p.id != asesino.id):
+                await delete_players_and_game(game, session)
+                #msj WS
+                return {
+                    "success": True,
+                    "reason": "Todos en desgracia social menos el asesino",
+                    "message": f"Partida finalizada. EL asesino {asesino_nombre if asesino_nombre else 'Desconocido'} escapa"
+                }
+
+            else:
+                # Eliminar jugadores, manos y la partida
+                await delete_players_and_game(game, session)
+
+                #msj WS
+
+                return {
+                    "success": True,
+                    "reason": "El asesino fue revelado!",
+                    "message": f"Partida finalizada. El asesino {asesino_nombre if asesino_nombre else 'Desconocido'} fue revelado"
+                }
+
+    
 async def get_deck_top_cards_logic(
     request: GetDeckTopRequest,
     session: AsyncSession
@@ -723,3 +739,103 @@ async def steal_set_logic(game_id: str, request: StealSetRequest, session: Async
         raise
     except Exception as exc:
         raise GameError("Error al procesar robo de set", code=500) from exc
+
+        
+    
+async def select_target_player_logic(request: SelectTargetRequest, session: AsyncSession) -> SelectTargetResponse:
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if not game.started:
+        raise GameError("La partida no ha comenzado", code=400)
+
+    player = await session.get(Player, request.player_id)
+    target = await session.get(Player, request.target_id)
+    if not player or player.game_id != request.game_id:
+        raise GameError("Jugador con ID {player_id} no encontrado", code=404)
+    if not target or target.game_id != request.game_id:
+        raise GameError("Jugador (target) con ID {player_id} no encontrado", code=404)
+    if player.id == target.id:
+        raise GameError("No puedes realizar una acción contra ti", code=400)
+    
+    try:
+        current_turn_player_name = game.turn_order[game.current_turn_index]
+        if player.name != current_turn_player_name:
+            raise GameError("No tienes el turno", code=403)
+        
+        #atributo temporal para recordar la selección
+        game.current_target_player_id = target.id
+        await session.commit()
+        return SelectTargetResponse(succes=True, player_id=player.id, target_id=target.id)
+    
+    except GameError:
+        await session.rollback()
+        raise
+    except Exception as exc:
+        await session.rollback()
+        raise GameError("Error al seleccionar un (jugador) objetivo", code=500) from exc
+
+
+async def quit_game_lobby_logic(request: QuitGameLobbyRequest, session: AsyncSession) -> QuitGameLobbyResponse:
+    #Permite a un jugador salir de la sala de juego antes de que inicie la partida
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    player = await session.get(Player, request.player_id)
+
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if game.started:
+        raise GameError("La partida ya ha comenzado", code=400)
+    if not player or player.game_id != request.game_id:
+        raise GameError("Bad Request", code=404)
+    if request.player_id == game.host_id:
+        raise GameError("El host no puede salir de la sala antes de iniciar la partida", code=403)
+    
+    player_name = player.name
+    player_id = request.player_id
+
+    player.game_id = None
+
+    await session.commit()
+    await session.refresh(game)
+
+    await manager.broadcast(request.game_id, {
+        "event": "player_left",
+        "player": player_name,
+        "id": player_id,
+        "players": [p.name for p in game.players]
+    })
+    return QuitGameLobbyResponse(success=True)
+
+async def cancel_game_lobby_logic(request: CancelGameLobbyRequest, session: AsyncSession) -> CancelGameLobbyResponse:
+    result = await session.execute(select(Game).options(selectinload(Game.players)).where(Game.id == request.game_id))
+    game = result.scalars().first()
+    host = await session.get(Player, request.host_id)
+
+    if not game:
+        raise GameError("Partida no encontrada", code=404)
+    if game.started:
+        raise GameError("La partida ya ha comenzado", code=400)
+    if not host or host.id != game.host_id:
+        raise GameError("Solo el host puede cancelar la partida", code=403)
+    
+    try:
+        for player in game.players:
+            player.game_id = None
+
+        await session.delete(game)
+        await session.commit()
+
+        await manager.broadcast(request.game_id, {
+            "event": "game_cancelled",
+            "message": "El host ha cancelado la partida.",
+            "game_id": request.game_id
+        })
+
+        return CancelGameLobbyResponse(success=True)
+
+    except Exception as e:
+        await session.rollback()
+        raise GameError("Error al cancelar la partida", code=500) from e
