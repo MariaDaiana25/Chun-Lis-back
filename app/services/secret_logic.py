@@ -30,45 +30,62 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
     if player is None:
         raise GameError(f"Player {request.player_id} not found")
 
-    # Validación: debe venir secret O secret_index (no ambos, no ninguno)
+    # Validacion: debe venir secret O secret_index (no ambos, no ninguno)
     if (request.secret is None and request.secret_index is None) or \
        (request.secret is not None and request.secret_index is not None):
         raise GameError("Provide either 'secret' or 'secret_index', but not both")
 
     revealed_secret = None
+    revealed_index = None
     player_key = str(request.player_id)
+    
+    # Inicializar estructuras si no existen
     game.secretos_por_jugador.setdefault(player_key, [])
-    player.revealed_secrets.setdefault(player_key, [])
+    player.revealed_secret_indexes.setdefault(player_key, [])
 
     player_secrets = game.secretos_por_jugador.get(player_key, [])
 
     if request.secret_index is not None:
-        # Revelar por índice
+        # Revelar por �ndice
         idx = int(request.secret_index)
         if idx < 0 or idx >= len(player_secrets):
             raise GameError(f"Secret index {idx} out of range for player {request.player_id}")
-        revealed_secret = player_secrets.pop(idx)
-        player.revealed_secrets[player_key].append(revealed_secret)
-        safe_flag_modified(game, "secretos_por_jugador")
-        safe_flag_modified(player, "revealed_secrets")
+        
+        # Verificar que no est� ya revelado
+        if idx in player.revealed_secret_indexes.get(player_key, []):
+            raise GameError(f"Secret at index {idx} is already revealed")
+        
+        # NUEVO: Guardar el �ndice en lugar de mover el secreto
+        revealed_secret = player_secrets[idx]
+        revealed_index = idx
+        player.revealed_secret_indexes[player_key].append(idx)
+        
+        safe_flag_modified(player, "revealed_secret_indexes")
     else:
-        # Revelar por string (lógica original)
-        for secret in list(player_secrets):
+        # Revelar por string - buscar el �ndice del secreto
+        for idx, secret in enumerate(player_secrets):
             if secret == request.secret:
-                player_secrets.remove(secret)
-                player.revealed_secrets[player_key].append(secret)
+                # Verificar que no est� ya revelado
+                if idx in player.revealed_secret_indexes.get(player_key, []):
+                    raise GameError(f"Secret '{request.secret}' is already revealed")
+                
                 revealed_secret = secret
+                revealed_index = idx
+                player.revealed_secret_indexes[player_key].append(idx)
                 break
-        safe_flag_modified(game, "secretos_por_jugador")
-        safe_flag_modified(player, "revealed_secrets")
-    
+        
+        if revealed_secret is None:
+            raise GameError(f"Secret '{request.secret}' not found for player {request.player_id}")
+        
+        safe_flag_modified(player, "revealed_secret_indexes")
+
     # Verificar que el jugador ha revelado todos sus secretos
-    if not game.secretos_por_jugador.get(str(request.player_id)):
+    total_secrets = len(player_secrets)
+    revealed_count = len(player.revealed_secret_indexes.get(player_key, []))
+    
+    if revealed_count >= total_secrets:
         player.is_in_social_disgrace = True
-        await manager.broadcast(player.id, {"event": "social_disgrace", 
-                                            "player_name": player.name,
-                                            "game_id": game.id,
-                                            "message": "El jugador se encuentra en desgracia social"})
+        await manager.broadcast(game.id, {"event": "social_disgrace", "player_name": player.name, "game_id": game.id, "message": "El jugador se encuentra en desgracia social"})
     
     # Verificar si se ha revelado secreto de asesino o complice
     if revealed_secret == MURDERER:
@@ -76,20 +93,29 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
 
     if revealed_secret in ACCOMPLICE_VARIANTS:
         player.forever_disgraced = True
-        # Voy a mandar un msj x WS para que el front le quede claro que el jugador está en desgracia social
-        await manager.broadcast(player.id, {"event": "forever_social_disgrace", 
-                                            "player_name": player.name,
-                                            "game_id": game.id,
-                                            "message": "El complice permanecera en desgracia social"})
+        await manager.broadcast(game.id, {"event": "forever_social_disgrace", "player_name": player.name, "game_id": game.id, "message": "El complice permanecera en desgracia social"})
     
     await session.commit()
 
+    # Broadcast a toda la mesa que se revele un secreto 
+    if revealed_secret:
+        broadcast_data = {
+            "event": "secret_revealed",
+            "player_id": request.player_id,
+            "player_name": player.name,
+            "game_id": game.id,
+            "secret": revealed_secret,
+            "secret_index": revealed_index,
+            "message": f"{player.name} ha revelado un secreto"
+        }
+        print(f" Broadcasting secret_revealed to game {game.id}: {broadcast_data}")
+        await manager.broadcast(game.id, broadcast_data)
+
     return RevealSecretResponse(success=True, revealed_secret=revealed_secret)
 
-async def hide_secret_logic(request: HideSecretRequest, session: AsyncSession)->HideSecretResponse:
+async def hide_secret_logic(request: HideSecretRequest, session: AsyncSession) -> HideSecretResponse:
     result = await session.execute(select(Game).where(Game.id == request.game_id))
     game = result.scalars().first()
-
     player = await session.get(Player, request.player_id)
 
     if game is None:
@@ -98,76 +124,99 @@ async def hide_secret_logic(request: HideSecretRequest, session: AsyncSession)->
         raise GameError(f"Player {request.player_id} not found")
     if request.secret is None:
         raise GameError("Secret not found")
-    if request.secret not in player.revealed_secrets.get(str(request.player_id), []):
-        raise GameError(f"Secret {request.secret} not revealed by player {request.player_id}")
-
-    player_game_secrets = game.secretos_por_jugador.get(str(request.player_id), [])
-    if player_game_secrets and request.secret not in player_game_secrets:
-        raise GameError(f"Secret {request.secret} not revealed by player {request.player_id}")
-
-    # No se permite ocultar secretos especiales (acepta variantes del complice por los"!")
+    
+    player_key = str(request.player_id)
+    player_secrets = game.secretos_por_jugador.get(player_key, [])
+    revealed_indexes = player.revealed_secret_indexes.get(player_key, [])
+    
+    # Buscar el �ndice del secreto a ocultar
+    secret_index = None
+    for idx, secret in enumerate(player_secrets):
+        if secret == request.secret and idx in revealed_indexes:
+            secret_index = idx
+            break
+    
+    if secret_index is None:
+        raise GameError(f"Secret {request.secret} not found or not revealed by player {request.player_id}")
+    
+    # No se permite ocultar secretos especiales
     if request.secret in (ACCOMPLICE, ACCOMPLICE_ALT, MURDERER):
         raise GameError(f"Secret {request.secret} cannot be hidden once revealed")
+    
     try:
-        player.revealed_secrets[str(request.player_id)].remove(request.secret)
-        game.secretos_por_jugador.setdefault(str(request.player_id), []).append(request.secret)
-        safe_flag_modified(player, "revealed_secrets")
-        safe_flag_modified(game, "secretos_por_jugador")
+        # NUEVO: Remover el �ndice de la lista de revelados
+        player.revealed_secret_indexes[player_key].remove(secret_index)
+        safe_flag_modified(player, "revealed_secret_indexes")
 
         if player.is_in_social_disgrace:
             player.is_in_social_disgrace = False
-            await manager.broadcast(player.id, {"event": "removed_social_disgrace", 
-                                                "player_name": player.name,
-                                                "game_id": game.id,
-                                                "message": "El jugador ya no se encuentra en desgracia social"})
+            await manager.broadcast(game.id, {"event": "removed_social_disgrace", "player_name": player.name, "game_id": game.id, "message": "El jugador ya no se encuentra en desgracia social"})
         
         await session.commit()
         return HideSecretResponse(hidden_secret=request.secret, success=True)
     except ValueError:
         raise GameError(f"Secret {request.secret} could not be hidden for player {request.player_id}")
-    
+
 async def steal_secret_logic(request: StealSecretRequest, session: AsyncSession) -> StealSecretResponse:
     result = await session.execute(select(Game).where(Game.id == request.game_id))
     game = result.scalars().first()
     origin_player = await session.get(Player, request.origin_player)
     destination_player = await session.get(Player, request.destination_player)
-    players = (origin_player, destination_player)
-
-    player_key = str(request.destination_player)
-    secret_stolen = None
 
     if game is None or origin_player is None or destination_player is None or request.secret is None:
         raise GameError("Bad request")
 
+    origin_key = str(request.origin_player)
+    dest_key = str(request.destination_player)
+    
+    dest_secrets = game.secretos_por_jugador.get(dest_key, [])
+    secret_stolen = None
+    stolen_index = None
+
     try:
-        for secret in list(game.secretos_por_jugador.get(player_key, [])):
+        # Buscar el secreto a robar
+        for idx, secret in enumerate(dest_secrets):
             if secret == request.secret:
-                game.secretos_por_jugador[player_key].remove(secret)
+                # Verificar que no est� revelado (no se pueden robar secretos revelados)
+                dest_revealed_indexes = destination_player.revealed_secret_indexes.get(dest_key, [])
+                if idx in dest_revealed_indexes:
+                    raise GameError(f"Cannot steal revealed secret")
+                
                 secret_stolen = secret
+                stolen_index = idx
                 break
 
         if secret_stolen is None:
             raise GameError(f"Secret {request.secret} not found for player {request.destination_player}")
-
-        game.secretos_por_jugador.setdefault(str(request.origin_player), []).append(secret_stolen)
+        
+        # NUEVO: Remover el secreto de la posici�n del jugador destino
+        dest_secrets.pop(stolen_index)
+        
+        # Actualizar los �ndices revelados del jugador destino (restar 1 a �ndices mayores)
+        dest_revealed_indexes = destination_player.revealed_secret_indexes.get(dest_key, [])
+        updated_revealed = []
+        for idx in dest_revealed_indexes:
+            if idx < stolen_index:
+                updated_revealed.append(idx)
+            elif idx > stolen_index:
+                updated_revealed.append(idx - 1)
+            # Si idx == stolen_index, no agregamos (el secreto robado estaba revelado, caso raro)
+        
+        destination_player.revealed_secret_indexes[dest_key] = updated_revealed
+        
+        # Agregar el secreto al jugador origen
+        game.secretos_por_jugador.setdefault(origin_key, []).append(secret_stolen)
+        
         safe_flag_modified(game, "secretos_por_jugador")
+        safe_flag_modified(destination_player, "revealed_secret_indexes")
 
-        if not game.secretos_por_jugador.get(str(request.destination_player)):
+        # Verificar desgracia social
+        if len(dest_secrets) == 0:
             destination_player.is_in_social_disgrace = True
-            await manager.broadcast(destination_player.id, {"event": "social_disgrace", 
-                                                "player_name": destination_player.name,
-                                                "game_id": game.id,
-                                                "message": "El jugador se encuentra en desgracia social"})
+            await manager.broadcast(game.id, {"event": "social_disgrace", "player_name": destination_player.name, "game_id": game.id, "message": "El jugador se encuentra en desgracia social"})
+        
         await session.commit()
-    except Exception:
-        raise GameError(f"Server Error")
+    except Exception as e:
+        raise GameError(f"Server Error: {str(e)}")
 
     return StealSecretResponse(stolen_secret=secret_stolen, success=True)
-
-
-
-
-
-
-
-
