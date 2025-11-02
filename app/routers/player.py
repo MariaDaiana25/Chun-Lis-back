@@ -1,5 +1,3 @@
-# ARCHIVO COMPLETO FALTANTE:
-
 from fastapi import APIRouter, status, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -24,8 +22,59 @@ async def list_all_players(session: AsyncSession = Depends(get_async_session)):
     return players
 
 # Nuevo endpoint: listar jugadores por partida
-@router.get("/game/{game_id}/players", response_model=List[PlayerSchema])
+@router.get("/game/{game_id}/players")
 async def list_players_by_game(game_id: str, session: AsyncSession = Depends(get_async_session)):
+    from app.models.game_model import Game
+    
+    # Obtener el juego
+    game_result = await session.execute(select(Game).where(Game.id == game_id))
+    game = game_result.scalars().first()
+    
+    # Obtener jugadores
     result = await session.execute(select(Player).where(Player.game_id == game_id))
     players = result.scalars().all()
-    return players
+    
+    # Enriquecer con información de secretos
+    players_with_secrets = []
+    for player in players:
+        player_key = str(player.id)
+        
+        # NUEVO: Obtener todos los secretos del jugador (en sus posiciones originales)
+        all_secrets = game.secretos_por_jugador.get(player_key, []) if game and game.secretos_por_jugador else []
+        
+        # NUEVO: Obtener índices de secretos revelados
+        revealed_indexes = player.revealed_secret_indexes.get(player_key, []) if hasattr(player, 'revealed_secret_indexes') and player.revealed_secret_indexes else []
+        
+        # Construir array de secretos manteniendo las posiciones originales
+        secrets = []
+        for idx, secret in enumerate(all_secrets):
+            is_revealed = idx in revealed_indexes
+            secrets.append({
+                "type": secret,
+                "value": secret,
+                "revealed": is_revealed,
+                "is_revealed": is_revealed,
+                "visible": is_revealed,
+                "status": "revealed" if is_revealed else "hidden"
+            })
+        
+        # Total de secretos
+        total_secrets = len(all_secrets)
+        
+        # Crear diccionario con todos los campos del jugador
+        player_dict = {
+            "id": player.id,
+            "name": player.name,
+            "birthdate": player.birthdate.isoformat() if player.birthdate else None,
+            "avatar": player.avatar,
+            "game_id": player.game_id,
+            "is_host": player.is_host if hasattr(player, 'is_host') else False,
+            "is_in_social_disgrace": player.is_in_social_disgrace if hasattr(player, 'is_in_social_disgrace') else False,
+            "forever_disgraced": player.forever_disgraced if hasattr(player, 'forever_disgraced') else False,
+            "secrets": secrets,
+            "secretsCount": total_secrets
+        }
+        
+        players_with_secrets.append(player_dict)
+    
+    return players_with_secrets
