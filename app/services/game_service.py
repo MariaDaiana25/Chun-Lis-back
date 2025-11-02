@@ -600,7 +600,7 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
         result_players = await session.execute(select(Player).where(Player.game_id == game.id))
         players = result_players.scalars().all()
         if (asesino != None):
-            if all(is_in_social_disgrace := True in p.is_in_social_disgrace for p in players if p.id != asesino.id):
+            if all(p.is_in_social_disgrace for p in players if p.id != asesino.id):
                 await delete_players_and_game(game, session)
                 #msj WS
                 return {
