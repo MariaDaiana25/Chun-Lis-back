@@ -249,7 +249,7 @@ async def steal_set(game_id: str, request: StealSetRequest, session: AsyncSessio
         raise HTTPException(status_code=500, detail=str(e))
 
 #16. Seleccionar Jugador para una acción
-@router.post("{game_id}/action/select-player", response_model=SelectTargetResponse, status_code=status.HTTP_200_OK)
+@router.post("/{game_id}/action/select-player", response_model=SelectTargetResponse, status_code=status.HTTP_200_OK)
 async def select_target_player(game_id: str, request: SelectTargetRequest, session: AsyncSession = Depends(get_session)):
     """Permite a un jugador seleccionar otro para realizar un efecto"""
     try:

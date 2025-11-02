@@ -73,7 +73,7 @@ app.include_router(hand.router, prefix="/game", tags=["Hands"])
 
 app.include_router(card.router, prefix="/game", tags=["Cards"])
 
-app.include_router(secret.router, prefix="/secret", tags=["Secret"])
+app.include_router(secret.router, tags=["Secret"])
 
 @app.get("/health")
 async def health():
