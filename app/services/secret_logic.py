@@ -13,7 +13,6 @@ from app.models.game_model import Game
 from app.models.player_model import Player
 
 from app.schemas.secret_schema import HideSecretRequest, HideSecretResponse, RevealSecretRequest, RevealSecretResponse, StealSecretRequest, StealSecretResponse
-from app.services.game_service import finish_game_logic
 
 ACCOMPLICE = "You're the Accomplice!"
 ACCOMPLICE_ALT = "You're the Accomplice!!"
@@ -89,7 +88,19 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
     
     # Verificar si se ha revelado secreto de asesino o complice
     if revealed_secret == MURDERER:
-        await finish_game_logic(game.id, session)
+        # NO enviar el evento "secret_revealed" normal, solo el evento especial de asesino
+        await manager.broadcast(game.id, {
+            "event": "murderer_revealed",
+            "player_id": request.player_id,
+            "player_name": player.name,
+            "game_id": game.id,
+            "secret": revealed_secret,
+            "secret_index": revealed_index,
+            "message": f"¡El asesino {player.name} ha sido revelado!"
+        })
+        # El frontend debe llamar al endpoint /game/{game_id}/finish-game cuando esté listo
+        await session.commit()
+        return RevealSecretResponse(success=True, revealed_secret=revealed_secret)
 
     if revealed_secret in ACCOMPLICE_VARIANTS:
         player.forever_disgraced = True
@@ -97,7 +108,7 @@ async def reveal_secret_logic(request: RevealSecretRequest, session: AsyncSessio
     
     await session.commit()
 
-    # Broadcast a toda la mesa que se revele un secreto 
+    # Broadcast a toda la mesa que se revele un secreto (solo para secretos NO asesinos)
     if revealed_secret:
         broadcast_data = {
             "event": "secret_revealed",
