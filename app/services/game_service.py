@@ -863,7 +863,7 @@ async def manage_social_disgrace_logic(action: str, request: SocialDisgraceReque
            case "Enter":
                if(player.is_in_social_disgrace):
                    raise GameError("Jugador con ID {player_id} está en desgracia social", code=409)
-               if len(secretos_jugador) == 0:
+               if len(secretos_jugador) > 0:
                    raise GameError("No puedes entrar en desgracia social", code=422)
                player.is_in_social_disgrace = True
                await session.commit()
@@ -872,7 +872,7 @@ async def manage_social_disgrace_logic(action: str, request: SocialDisgraceReque
            case "Exit":
                if(not player.is_in_social_disgrace):
                    raise GameError("Jugador con ID {player_id} no está en desgracia social", code=409)
-               if len(secretos_jugador) != 0:
+               if len(secretos_jugador) == 0:
                    raise GameError("No puedes salir en desgracia social", code=422)
                if es_complice:
                    raise GameError("El cómplice está en desgracia social perpetua", code=422)
@@ -890,6 +890,9 @@ async def manage_social_disgrace_logic(action: str, request: SocialDisgraceReque
            case _:
                raise GameError("Acción inválida (sólo Enter, Exit o Play)", code=400)
           
+   except GameError:
+       await session.rollback()
+       raise 
    except Exception as exc:
        await session.rollback()
        raise GameError("Error al smanejar la desgracia social", code=500) from exc

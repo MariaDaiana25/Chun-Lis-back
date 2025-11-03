@@ -271,6 +271,7 @@ async def select_target_player(game_id: str, request: SelectTargetRequest, sessi
     
     
 #17. Manejar estado de Desgracia Social
+    #Entrar en Desgracia Social
 @router.post("/{game_id}/social-disgrace/enter", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
 async def enter_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
     """Permite que un jugador entre en desgracia social."""
@@ -280,7 +281,7 @@ async def enter_social_disgrace(game_id: str, request: SocialDisgraceRequest, se
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
 
-
+    #Salir de Desgracia Social
 @router.post("/{game_id}/social-disgrace/leave", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
 async def leave_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
     """Permite que un jugador salga de desgracia social."""
@@ -290,6 +291,7 @@ async def leave_social_disgrace(game_id: str, request: SocialDisgraceRequest, se
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
 
+    #Jugar en Desgracia Social
 @router.post("/{game_id}/social-disgrace/play", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
 async def play_in_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
     """Permite jugar una carta en desgracia social (solo 'Not So Fast')."""

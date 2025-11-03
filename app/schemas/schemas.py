@@ -194,7 +194,7 @@ class CancelGameLobbyResponse(BaseModel):
 class SocialDisgraceRequest(BaseModel):
    game_id: str
    player_id : int
-   card_played: str
+   card_played: str | None = None
   
 class SocialDisgraceResponse(BaseModel):
    player_id: int
