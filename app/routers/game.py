@@ -137,8 +137,22 @@ async def get_secretos(game_id: str, player_id: int = Query(..., description="ID
 # 10. Finalizar Partida
 @router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
 async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)):
+    """
+    Endpoint para finalizar el juego.
+    El frontend debe llamar este endpoint cuando esté listo (ej: después de mostrar animaciones).
+    """
     try:
-        return await finish_game_logic(game_id, session)
+        result = await finish_game_logic(game_id, session)
+        
+        # Broadcast del resultado final a todos los jugadores
+        await manager.broadcast(game_id, {
+            "event": "game_finished",
+            "winner": result.get("winner"),
+            "reason": result.get("reason"),
+            "message": result.get("message")
+        })
+        
+        return result
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
 
