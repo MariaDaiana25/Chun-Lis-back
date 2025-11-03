@@ -190,3 +190,13 @@ class CancelGameLobbyRequest(BaseModel):
 
 class CancelGameLobbyResponse(BaseModel):
     success: bool
+    
+class SocialDisgraceRequest(BaseModel):
+   game_id: str
+   player_id : int
+   card_played: str
+  
+class SocialDisgraceResponse(BaseModel):
+   player_id: int
+   social_disgrace: bool
+
