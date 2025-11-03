@@ -42,6 +42,6 @@ class Game(Base):
     table_cards = Column(MutableList.as_mutable(JSON), default=list)
 
     #TODO: mazo, draft
-    players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
+    players = relationship("Player", back_populates="game")
     #Es una lista con todas las manos (cartas) que están en este juego.
     hands = relationship("Hand", back_populates="game")

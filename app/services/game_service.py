@@ -823,7 +823,12 @@ async def select_target_player_logic(request: SelectTargetRequest, session: Asyn
 
 async def quit_game_lobby_logic(request: QuitGameLobbyRequest, session: AsyncSession) -> QuitGameLobbyResponse:
     #Permite a un jugador salir de la sala de juego antes de que inicie la partida
-    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    stmt = (
+        select(Game)
+        .where(Game.id == request.game_id)
+        .options(selectinload(Game.players))
+    )
+    result = await session.execute(stmt)
     game = result.scalars().first()
     player = await session.get(Player, request.player_id)
 

@@ -15,7 +15,7 @@ class Player(Base):
     is_in_social_disgrace = Column(Boolean, default=False)
     forever_disgraced = Column(Boolean, default=False)
 
-    game_id = Column(String(50), ForeignKey("games.id"), nullable=True)
+    game_id = Column(String(50), ForeignKey("games.id", ondelete="SET NULL"), nullable=True)
 
     # Relaciones
     game = relationship("Game", back_populates="players")
