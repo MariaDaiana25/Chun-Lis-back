@@ -18,7 +18,8 @@ from app.schemas.schemas import (
     TakeDraftCardRequest, TakeDraftCardResponse,
     SelectTargetResponse, SelectTargetRequest,
     QuitGameLobbyRequest, QuitGameLobbyResponse,
-    CancelGameLobbyRequest, CancelGameLobbyResponse
+    CancelGameLobbyRequest, CancelGameLobbyResponse,
+    SocialDisgraceRequest, SocialDisgraceResponse
     )
 from app.models.game_model import Game
 from app.models.player_model import Player
@@ -887,3 +888,60 @@ async def cancel_game_lobby_logic(request: CancelGameLobbyRequest, session: Asyn
     except Exception as e:
         await session.rollback()
         raise GameError("Error al cancelar la partida", code=500) from e
+
+async def manage_social_disgrace_logic(action: str, request: SocialDisgraceRequest, session: AsyncSession) -> SocialDisgraceResponse:
+   result = await session.execute(select(Game).where(Game.id == request.game_id))
+   game = result.scalars().first()
+  
+   if not game:
+       raise GameError("Partida no encontrada", code=404)
+  
+   player = await session.get(Player, request.player_id)
+  
+   if not player or player.id != request.player_id:
+       raise GameError("Jugador con ID {player_id} no encontrado", code=404)
+
+
+   secretos_jugador = game.secretos_por_jugador.get(str(player.id), [])
+   es_complice = any("Accomplice" in s for s in secretos_jugador)
+  
+   try:
+       match action:
+           #Entrar en desgracia social
+           case "Enter":
+               if(player.is_in_social_disgrace):
+                   raise GameError("Jugador con ID {player_id} está en desgracia social", code=409)
+               if len(secretos_jugador) > 0:
+                   raise GameError("No puedes entrar en desgracia social", code=422)
+               player.is_in_social_disgrace = True
+               await session.commit()
+               return SocialDisgraceResponse(player_id = player.id, social_disgrace=True)
+           #Salir de desgracia social
+           case "Exit":
+               if(not player.is_in_social_disgrace):
+                   raise GameError("Jugador con ID {player_id} no está en desgracia social", code=409)
+               if len(secretos_jugador) == 0:
+                   raise GameError("No puedes salir en desgracia social", code=422)
+               if es_complice:
+                   raise GameError("El cómplice está en desgracia social perpetua", code=422)
+               player.is_in_social_disgrace = False
+               await session.commit()
+               return SocialDisgraceResponse(player_id = player.id, social_disgrace=False)
+           #Jugar en desgracia social
+           case "Play":
+               if not player.is_in_social_disgrace:
+                   raise GameError("Jugador no está en desgracia social", code=422)
+               if request.card_played != "Not So Fast":
+                   raise GameError("No puedes jugar esta carta en desgracia social", code=409)
+               await session.commit()
+               return SocialDisgraceResponse(player_id = player.id, social_disgrace=True)
+           case _:
+               raise GameError("Acción inválida (sólo Enter, Exit o Play)", code=400)
+          
+   except GameError:
+       await session.rollback()
+       raise 
+   except Exception as exc:
+       await session.rollback()
+       raise GameError("Error al smanejar la desgracia social", code=500) from exc
+
