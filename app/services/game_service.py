@@ -190,6 +190,9 @@ async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
             for game in games
         ]
 
+        # Ordenar: primero partidas no llenas (de mayor a menor jugadores), luego partidas llenas al final
+        games_list.sort(key=lambda g: (len(g.players) >= g.max_players, -len(g.players)))
+
         for game in games:
             await manager.broadcast(game.id, {
                 "event": "list-games",
