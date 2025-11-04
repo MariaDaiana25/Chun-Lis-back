@@ -17,6 +17,7 @@ class Game(Base):
     finished = Column(Boolean, default=False)  # Indica si la partida terminó
     max_players = Column(Integer)
     private = Column(Boolean, default=False)
+    password = Column(String(255), nullable=True)  # Contraseña opcional para partidas privadas
     
     host_id = Column(Integer, nullable=True)  # ID del anfitrión (sin FK para evitar referencia circular)
 

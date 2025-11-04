@@ -71,6 +71,14 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
         raise GameError("La partida ya ha comenzado", code=400)
     if len(game.players) >= game.max_players:
         raise GameError("La partida está llena", code=400)
+    
+    # Verificar contraseña si la partida la requiere
+    if game.password is not None:
+        if request.password is None:
+            raise GameError("Esta partida requiere contraseña", code=403)
+        if request.password != game.password:
+            raise GameError("Contraseña incorrecta", code=403)
+    
     # CAMBIO: Buscar el jugador registrado por ID en lugar de crear uno nuevo
     player = await session.get(Player, request.player_id)
     if not player:
@@ -144,6 +152,7 @@ async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -
             started=False,
             max_players=request.max_players,
             private=request.private,
+            password=request.password,  # Guardar contraseña opcional
             host_id=request.player_id,
             deck=generar_mazo_inicial(),  # Acá va la lista de cartas
         )

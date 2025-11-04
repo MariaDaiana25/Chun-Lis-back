@@ -7,11 +7,13 @@ class JoinGameRequest(BaseModel):
     # Antes: player_name: str  # Creaba nuevos jugadores cada vez
     # Ahora: player_id: int    # Usa jugadores ya registrados
     player_id: int
+    password: str | None = None  # Contraseña opcional para unirse a partidas privadas
 
 class GameCreateRequest(BaseModel):
     player_id: int  # El jugador que crea la partida (se convierte en host)
     max_players: int
     private: bool = False  # Siempre pública
+    password: str | None = None  # Contraseña opcional para partidas privadas
 
 class GameCreateResponse(BaseModel):
     id: str
