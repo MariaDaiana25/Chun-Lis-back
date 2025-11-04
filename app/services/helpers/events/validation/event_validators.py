@@ -1,0 +1,92 @@
+"""
+Validadores para cartas de evento
+"""
+from typing import Any
+
+from app.models.game_model import Game
+from app.models.player_model import Player
+from app.models.hand_model import Hand
+from app.services.exceptions import GameError
+
+
+def validate_event_play(
+    game: Game,
+    player: Player,
+    hand: Hand,
+    event_card_name: str,
+    extra_data: dict[str, Any]
+) -> None:
+    """
+    Validaciones generales para jugar una carta de evento.
+    
+    Args:
+        game: Instancia del juego
+        player: Jugador que juega la carta
+        hand: Mano del jugador
+        event_card_name: Nombre de la carta de evento
+        extra_data: Datos adicionales según el evento
+    
+    Raises:
+        GameError: Si alguna validación falla
+    """
+    # Validar que el juego está en fase activa
+    if not game.started or game.finished:
+        raise GameError(
+            "Solo puedes jugar cartas de evento durante la fase activa",
+            code=400
+        )
+    
+    # Validar que es el turno del jugador
+    if game.turn_order[game.current_turn_index] != player.name:
+        raise GameError(
+            "No es tu turno para jugar una carta de evento",
+            code=403
+        )
+    
+    # Validar que la carta está en la mano del jugador
+    if not hand.cards or event_card_name not in hand.cards:
+        raise GameError(
+            f"No tienes la carta '{event_card_name}' en tu mano",
+            code=400
+        )
+    
+    # Validación específica: extra_data debe ser un dict
+    if extra_data is None:
+        raise GameError("extra_data no puede ser None, usa {} si está vacío", code=400)
+    
+    if not isinstance(extra_data, dict):
+        raise GameError("extra_data debe ser un diccionario", code=400)
+
+
+def validate_extra_data_for_event(
+    event_card_name: str,
+    extra_data: dict[str, Any]
+) -> None:
+    """
+    Validaciones específicas de extra_data según el tipo de evento.
+    
+    Args:
+        event_card_name: Nombre de la carta de evento
+        extra_data: Datos adicionales a validar
+    
+    Raises:
+        GameError: Si los datos requeridos no están presentes
+    """
+    # Mapeo de eventos a campos requeridos en extra_data
+    required_fields = {
+        "Cards off the table": ["target_player_id"],
+        "Another Victim": ["set_index", "target_player_id"],
+        "Look into the ashes": [],  # Opcional: card_selection en fase 2
+        "And then there was one more...": ["secret_card", "target_player_id"],
+        "Delay the murderer's escape!": [],  # Opcional: card_selection en fase 2
+        "Early train to Paddington": []  # No requiere extra_data
+    }
+    
+    required = required_fields.get(event_card_name, [])
+    
+    for field in required:
+        if field not in extra_data or extra_data[field] is None:
+            raise GameError(
+                f"El evento '{event_card_name}' requiere '{field}' en extra_data",
+                code=400
+            )

@@ -5,7 +5,7 @@ from app.utils.sqlalchemy_safe import safe_flag_modified
 from app.services.helpers.play.play_set_utils import set_cartas_por_levantar
 from app.services.helpers.steal.steal_set_utils import transfer_set_ownership
 from app.services.helpers.validation.validation_helpers import validate_steal_request
-from app.services.helpers.effects.card_effects import effect_another_victim
+from app.services.helpers.effects.card_effects import effect_another_victim_steal_action
 from app.services.exceptions import GameError
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
@@ -28,7 +28,7 @@ async def perform_steal(game, hand, player, target_player, set_index, preferred_
     transfer_set_ownership(game, set_index, player, target_player)
 
     # Aplicar efecto especial (remover 'Another Victim' de la mano, etc.)
-    effect_another_victim(game, hand, player)
+    effect_another_victim_steal_action(game, hand, player)
 
     # Rellenar mano hasta 6 SOLO si el request explícitamente indicó una preferencia
     needed = 6 - len(hand.cards)

@@ -16,8 +16,13 @@ def effect_ariadne(game, hand, target_set, player):
 	safe_flag_modified(game, "discard_pile")
 	safe_flag_modified(game, "played_sets")
 
-def effect_another_victim(game, hand, player):
-	"""Efecto especial: Jugar 'Another Victim' para robar un set."""
+def effect_another_victim_steal_action(game, hand, player):
+	"""
+	Efecto especial: Remover 'Another Victim' de la mano durante acción de robar set.
+	
+	NOTA: Esta función es para el flujo de STEAL (endpoint /steal-set).
+	Para cartas de EVENTO, usar app.services.helpers.events.effects.another_victim
+	"""
 	try:
 		hand.cards.remove('Another Victim')
 	except ValueError:
@@ -28,7 +33,7 @@ def dispatch_card_effect(card_name, *args, **kwargs):
 	"""Despacha el efecto especial según el nombre de la carta."""
 	if card_name == "Ariadne Oliver":
 		return effect_ariadne(*args, **kwargs)
-	if card_name == "Another Victim":
-		return effect_another_victim(*args, **kwargs)
+	elif card_name == "Another Victim":
+		return effect_another_victim_steal_action(*args, **kwargs)
 	# Agregar más efectos acá
 	return None
