@@ -1,69 +1,120 @@
-# TESTING — Informe técnico
+# TESTING — Guía Simple
+
+Esta guía explica cómo están organizados los tests y dónde poner nuevos tests.
+
+---
+
+## ¿Por qué hay 2 carpetas de tests?
+
+Porque nuestro código tiene **2 niveles**:
+
+### Nivel 1: Servicios principales
+**Archivos:** `event_service.py`, `game_service.py`, `secret_logic.py`  
+**Qué hacen:** Funciones "grandes" que coordinan todo (DB + WebSockets)  
+**Tests van en:** `unit/<nombre>/`
+
+Ejemplos:
+- `event_service.py` → tests en `unit/events/`
+- `game_service.py` → tests en `unit/game/`
+- `secret_logic.py` → tests en `unit/secret/`
+
+### Nivel 2: Orchestrators
+**Funciones:** `orchestrate_event()`, `orchestrate_play_set()`, `orchestrate_steal_set()`  
+**Qué hacen:** Funciones "internas" que hacen la lógica (sin DB ni WebSockets)  
+**Tests van en:** `unit/services/helpers/<modulo>/`
+
+Ejemplos:
+- `orchestrate_event()` → tests en `unit/services/helpers/events/`
+- `orchestrate_play_set()` → tests en `unit/services/helpers/play/`
+- `orchestrate_steal_set()` → tests en `unit/services/helpers/steal/`
 
 
-Documento técnico que describe la organización, convenciones y prácticas de testing en este repositorio. Está pensado como referencia para desarrolladores que deban añadir o mantener tests.
+---
 
-Alcance
--------
+## ¿Por qué hay 2 carpetas "events"?
 
-- Convenciones y estructura para tests unitarios relacionados con los helpers de servicios (principalmente en `app/services/helpers`).
-- Ubicaciones de fixtures, mocks y factories centralizadas.
-- Recomendaciones para distinguir unit tests de integration tests.
+- `unit/events/` → testea `event_service.py` (servicio principal)
+- `unit/services/helpers/events/` → testea `orchestrate_event()` (orchestrator)
 
-Resumen de cambios aplicados
----------------------------
+Lo mismo para play, steal, etc. **Cada nivel tiene su carpeta.**
 
-- Reorganización de tests por dominio funcional (por ejemplo: `play`, `steal`, `validation`).
-- Centralización de fixtures y factories en `app/tests/conftest.py` y `app/tests/mocks/`.
-- Sustitución de placeholders por tests deterministas en rutas críticas (p. ej. ramas Ariadne, reposición de mano).
-- Eliminación de duplicados y normalización de nombres de archivos de test.
+---
 
-Estructura del repositorio:
------------------------------------------------
+## Estructura actual
 
-- Fixtures compartidas: `app/tests/conftest.py`
-- Mocks y factories: `app/tests/mocks/`
-- Tests unitarios agrupados por tema: `app/tests/unit/services/helpers/<tema>/`
-- Tests de integración (cuando aplican): `app/tests/integration/` o archivos marcados con `@pytest.mark.integration`
+```
+app/tests/unit/
+├── events/              ← Testea event_service.py
+├── game/                ← Testea game_service.py  
+├── hand/                ← Testea hand_service.py
+├── secret/              ← Testea secret_logic.py
+└── services/helpers/    ← Testea orchestrators
+    ├── events/          ← orchestrate_event()
+    ├── play/            ← orchestrate_play_set()
+    └── steal/           ← orchestrate_steal_set()
+```
 
-Convenciones y buenas prácticas:
-----------------------------------------------
+**Total:** 27 tests orchestrators + 19 service layer = ~46 tests ✅
 
-1. Nombres y organización
-   - Archivo: `test_<comportamiento>.py`.
-   - Carpeta por dominio funcional: p.ej. `play`, `steal`, `validation`.
+---
 
-2. Fixtures y reutilización
-   - Declarar fixtures reutilizables en `app/tests/conftest.py`.
-   - Reusar factories desde `app/tests/mocks/` para evitar setups duplicados.
+## Cómo escribir un test
 
-3. Aislamiento y mocks
-   - Mockear efectos externos (websockets, BD, servicios externos) con objetos en `app/tests/mocks/`.
-   - En unit tests, mockear interacciones I/O para mantener ejecución determinista.
+Usamos el patrón **AAA** (Arrange, Act, Assert):
 
-4. Aserciones y robustez
-   - Preferir comprobaciones estructurales (listas, sets, códigos, estados) sobre comparaciones textuales exactas.
+```python
+def test_orchestrate_play_set_success(session, make_player, make_game, make_hand):
+    """Testea que orchestrate_play_set funciona."""
+    
+    # ===== ARRANGE ===== (preparar)
+    player = make_player("Alice", 1)
+    game = make_game(game_id=100, player_ids=[1, 2])
+    hand = make_hand(player_id=1, cards=[...])
+    
+    # ===== ACT ===== (ejecutar)
+    result = orchestrate_play_set(session, game, player, hand, [10, 11])
+    
+    # ===== ASSERT ===== (verificar)
+    assert result["success"] is True
+```
 
-5. Diferenciación Unit
-   - Tests unitarios: `app/tests/unit/`.
+**Helpers disponibles** (en `conftest.py`):
+- `player_factory()` - Factory para crear players
+- `game_factory()` - Factory para crear games
+- `hand_factory()` - Factory para crear hands
+- `session` - Mock de SQLAlchemy session
 
-Guía rápida para contribuir un test (técnica)
------------------------------------------
+**Factories** (en `mocks/factories.py`):
+- `make_player(id, name, game_id)` - Crea mock de Player
+- `make_game(id, players, started)` - Crea mock de Game
+- `make_hand(player_id, cards)` - Crea mock de Hand
 
-1. Identificar el dominio funcional y la carpeta destino bajo `app/tests/unit/services/helpers/`.
-2. Crear `test_<comportamiento>.py` y reutilizar fixtures/factories de `conftest.py` y `app/tests/mocks/`.
-3. Mockear únicamente lo necesario. Mantener el test breve y determinista.
-4. Añadir comentarios breves explicando el caso cuando sea necesario.
+**Estructura según Writing Pretty Code:**
+```
+tests/
+├── conftest.py       ← Fixtures con @pytest.fixture
+├── mocks/            ← Funciones helper (factories)
+│   ├── factories.py  ← make_player, make_game, make_hand
+│   └── helpers.py    ← setup_session_mocks, etc.
+└── unit/
+    └── ...tests...
+```
 
-Notas de mantenimiento
----------------------
+---
 
-- Consolidar fixtures duplicadas en `conftest.py` cuando se detecten patrones repetidos.
-- Al introducir tests de integración, documentar las dependencias externas y marcarlos apropiadamente.
-- Revisar y actualizar `app/tests/mocks/` si cambian las interfaces de servicios externos.
+## Guía rápida
 
-Referencias
-----------
+**¿Dónde pongo mi test?**
+1. ¿Testeas un archivo `.py` de services? → `unit/<nombre>/`
+2. ¿Testeas una función `orchestrate_*`? → `unit/services/helpers/<modulo>/`
 
-- Principios consultados: "Writing Pretty Code — Testing" (patrones y criterios organizativos usados como referencia).
+**Checklist:**
+- ✅ Patrón AAA con comentarios
+- ✅ Usar factories (`make_player`, `make_game`, etc.)
+- ✅ Nombre: `test_<funcion>_<caso>`
+- ✅ Mockear DB y WebSockets
+
+**Referencias:**
+- [Writing Pretty Code](https://writingprettycode.com)
+- [pytest fixtures](https://docs.pytest.org/en/stable/fixture.html)
 

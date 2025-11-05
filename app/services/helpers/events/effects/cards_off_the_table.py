@@ -34,12 +34,9 @@ async def effect_cards_off_the_table(
     
     Args:
         game: Instancia de Game
-        player: Jugador que ejecuta el evento (no usado directamente, pero necesario para consistencia)
+        player: Jugador que ejecuta el evento
         extra_data: {"target_player_id": int}
         session: AsyncSession
-    
-    Returns:
-        dict con detalles del efecto aplicado
     
     Raises:
         GameError: Si no se especifica target_player_id o el jugador no existe

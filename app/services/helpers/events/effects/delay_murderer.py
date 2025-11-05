@@ -26,10 +26,7 @@ async def effect_delay_murderer_escape(
     Args:
         game: Instancia de Game
         extra_data: {} en fase 1, {"card_selection": list[str]} en fase 2
-    
-    Returns:
-        dict con fase y datos relevantes
-    
+        
     Raises:
         GameError: Si descarte vacío, más de 5 cartas, o carta no disponible
     """

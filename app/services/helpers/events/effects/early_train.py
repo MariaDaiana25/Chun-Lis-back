@@ -23,12 +23,6 @@ async def effect_early_train_to_paddington(
     Mueve 6 cartas del tope del mazo al descarte.
     NOTA: La carta de evento se remueve del juego (no va al descarte).
     
-    Args:
-        game: Instancia de Game
-    
-    Returns:
-        dict con cartas movidas y flag de remoción
-    
     Raises:
         GameError: Si el mazo está vacío
     """

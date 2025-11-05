@@ -29,13 +29,9 @@ async def effect_another_victim(
         game: Instancia de Game
         player: Jugador que ejecuta el evento
         extra_data: {"set_index": int, "target_player_id": int}
-        session: AsyncSession
-    
-    Returns:
-        dict con detalles del robo
     
     Raises:
-        GameError: Si no hay sets, índice inválido, o intentas robarte a ti mismo
+        GameError: Si no hay sets, índice inválido, o si intentas robarte a vos mismo
     """
     set_index = extra_data.get("set_index")
     target_player_id = extra_data.get("target_player_id")

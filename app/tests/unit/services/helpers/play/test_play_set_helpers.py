@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import MagicMock
 
-from app.tests.mocks.play_set_factories import make_player, make_hand, make_game
+from app.tests.mocks.factories import make_player, make_hand, make_game
 from app.services.helpers.play.play_set_helpers import (
     apply_new_set,
     process_new_set,

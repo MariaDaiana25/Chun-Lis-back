@@ -30,9 +30,6 @@ async def effect_look_into_ashes(
         hand: Mano del jugador
         extra_data: {} en fase 1, {"card_selection": str} en fase 2
     
-    Returns:
-        dict con fase y datos relevantes
-    
     Raises:
         GameError: Si descarte vacío o carta no disponible
     """

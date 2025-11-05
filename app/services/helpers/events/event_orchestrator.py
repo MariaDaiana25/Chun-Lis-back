@@ -59,7 +59,7 @@ async def orchestrate_event(
         extra_data: Datos adicionales según el evento
         session: AsyncSession de SQLAlchemy
         draw_source: OPCIONAL - Fuente para rellenar ('deck', 'draft', o ambos)
-        draft_index: OPCIONAL - Índice(s) del draft si se usa draft
+        draft_index: OPCIONAL - Índice del draft si se usa draft
     
     Returns:
         dict con el resultado del efecto aplicado

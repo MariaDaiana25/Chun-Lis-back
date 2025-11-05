@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.database import get_async_session
 from app.schemas.event_schema import PlayEventRequest, PlayEventResponse
 from app.services.event_service import play_event_card_logic
+from app.services.exceptions import GameError
 
 router = APIRouter()
 
@@ -60,18 +61,9 @@ async def play_event_card(
     request: PlayEventRequest,
     session: AsyncSession = Depends(get_async_session)
 ):
-    """
-    Jugar una carta de evento.
-    
-    El flujo general es:
-    1. Validar que el jugador puede jugar el evento
-    2. Ejecutar el efecto específico del evento
-    3. Descartar la carta (o removerla del juego si aplica)
-    4. Broadcast del evento a todos los jugadores
-    """
+    """Jugar una carta de evento durante el turno."""
     # Asegurar que game_id del path coincide con el del body
     if request.game_id != game_id:
-        from app.services.exceptions import GameError
         raise GameError(
             f"game_id en URL ({game_id}) no coincide con game_id en body ({request.game_id})",
             code=400
