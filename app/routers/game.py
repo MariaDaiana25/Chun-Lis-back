@@ -18,7 +18,8 @@ from app.schemas.schemas import (
     TakeDraftCardRequest,TakeDraftCardResponse,
     SelectTargetResponse, SelectTargetRequest,
     QuitGameLobbyRequest, QuitGameLobbyResponse,
-    CancelGameLobbyRequest, CancelGameLobbyResponse
+    CancelGameLobbyRequest, CancelGameLobbyResponse,
+    SocialDisgraceResponse, SocialDisgraceRequest
 )
 
 
@@ -41,7 +42,8 @@ from app.services.game_service import (
     steal_set_logic,
     take_card_from_draft_logic,
     select_target_player_logic,
-    quit_game_lobby_logic,)
+    quit_game_lobby_logic,
+    manage_social_disgrace_logic)
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
 from app.models.game_model import Game
@@ -137,8 +139,22 @@ async def get_secretos(game_id: str, player_id: int = Query(..., description="ID
 # 10. Finalizar Partida
 @router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
 async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)):
+    """
+    Endpoint para finalizar el juego.
+    El frontend debe llamar este endpoint cuando esté listo (ej: después de mostrar animaciones).
+    """
     try:
-        return await finish_game_logic(game_id, session)
+        result = await finish_game_logic(game_id, session)
+        
+        # Broadcast del resultado final a todos los jugadores
+        await manager.broadcast(game_id, {
+            "event": "game_finished",
+            "winner": result.get("winner"),
+            "reason": result.get("reason"),
+            "message": result.get("message")
+        })
+        
+        return result
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
 
@@ -266,8 +282,42 @@ async def select_target_player(game_id: str, request: SelectTargetRequest, sessi
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     
+    
+    
+#17. Manejar estado de Desgracia Social
+    #Entrar en Desgracia Social
+@router.post("/{game_id}/social-disgrace/enter", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
+async def enter_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
+    """Permite que un jugador entre en desgracia social."""
+    try:
+        request.game_id = game_id
+        return await manage_social_disgrace_logic("Enter", request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
-# 17. Websocket
+    #Salir de Desgracia Social
+@router.post("/{game_id}/social-disgrace/leave", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
+async def leave_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
+    """Permite que un jugador salga de desgracia social."""
+    try:
+        request.game_id = game_id
+        return await manage_social_disgrace_logic("Exit", request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+
+    #Jugar en Desgracia Social
+@router.post("/{game_id}/social-disgrace/play", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
+async def play_in_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
+    """Permite jugar una carta en desgracia social (solo 'Not So Fast')."""
+    try:
+        request.game_id = game_id
+        return await manage_social_disgrace_logic("Play", request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+
+
+
+# 18. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
     import logging

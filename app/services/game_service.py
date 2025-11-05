@@ -18,7 +18,8 @@ from app.schemas.schemas import (
     TakeDraftCardRequest, TakeDraftCardResponse,
     SelectTargetResponse, SelectTargetRequest,
     QuitGameLobbyRequest, QuitGameLobbyResponse,
-    CancelGameLobbyRequest, CancelGameLobbyResponse
+    CancelGameLobbyRequest, CancelGameLobbyResponse,
+    SocialDisgraceRequest, SocialDisgraceResponse
     )
 from app.models.game_model import Game
 from app.models.player_model import Player
@@ -70,6 +71,14 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
         raise GameError("La partida ya ha comenzado", code=400)
     if len(game.players) >= game.max_players:
         raise GameError("La partida está llena", code=400)
+    
+    # Verificar contraseña si la partida la requiere
+    if game.password is not None:
+        if request.password is None:
+            raise GameError("Esta partida requiere contraseña", code=403)
+        if request.password != game.password:
+            raise GameError("Contraseña incorrecta", code=403)
+    
     # CAMBIO: Buscar el jugador registrado por ID en lugar de crear uno nuevo
     player = await session.get(Player, request.player_id)
     if not player:
@@ -85,6 +94,13 @@ async def join_game_logic(request: JoinGameRequest, session: AsyncSession) -> Ga
     # Antes: new_player = Player(name=request.player_name, game_id=request.game_id)
     # Ahora: Reutilizar jugador registrado
     player.game_id = request.game_id
+    
+    # Limpiar estados de partidas anteriores
+    player.revealed_secret_indexes = {}
+    player.revealed_secrets = {}
+    player.is_in_social_disgrace = False
+    player.forever_disgraced = False
+    
     await session.commit()
 
     #Esto actualiza el objeto game con los nuevos datos desde la base de datos (como el nuevo jugador agregado).
@@ -136,6 +152,7 @@ async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -
             started=False,
             max_players=request.max_players,
             private=request.private,
+            password=request.password,  # Guardar contraseña opcional
             host_id=request.player_id,
             deck=generar_mazo_inicial(),  # Acá va la lista de cartas
         )
@@ -145,6 +162,13 @@ async def create_game_logic(request: GameCreateRequest, session: AsyncSession) -
 
         # Unir al creador a la partida (actualizar su game_id)
         host_player.game_id = game_id
+        
+        # Limpiar estados de partidas anteriores del host
+        host_player.revealed_secret_indexes = {}
+        host_player.revealed_secrets = {}
+        host_player.is_in_social_disgrace = False
+        host_player.forever_disgraced = False
+        
         await session.commit()
 
         return GameCreateResponse(id=game_id)
@@ -174,6 +198,9 @@ async def list_games_logic(session: AsyncSession) -> list[GameStateResponse]:
             )
             for game in games
         ]
+
+        # Ordenar: primero partidas no llenas (de mayor a menor jugadores), luego partidas llenas al final
+        games_list.sort(key=lambda g: (len(g.players) >= g.max_players, -len(g.players)))
 
         for game in games:
             await manager.broadcast(game.id, {
@@ -599,11 +626,32 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
                 #msj WS
                 return {
                     "success": True,
+                    "winner": asesino_nombre,
                     "reason": "Todos en desgracia social menos el asesino",
-                    "message": f"Partida finalizada. EL asesino {asesino_nombre if asesino_nombre else 'Desconocido'} escapa"
+                    "message": f"Partida finalizada. El asesino {asesino_nombre if asesino_nombre else 'Desconocido'} escapa"
                 }
 
             else:
+                # Encontrar al cómplice
+                complice = None
+                complice_nombre = None
+                for player_id, secretos in secretos_por_jugador.items():
+                    if secretos and any(s in ["You're the Accomplice!", "You're the Accomplice!!"] for s in secretos):
+                        complice = await session.get(Player, player_id)
+                        complice_nombre = complice.name if complice else None
+                        break
+                
+                # Los ganadores son todos EXCEPTO el asesino y el cómplice
+                ganadores = []
+                for p in players:
+                    if asesino and p.id == asesino.id:
+                        continue  # Saltar al asesino
+                    if complice and p.id == complice.id:
+                        continue  # Saltar al cómplice
+                    ganadores.append(p.name)
+                
+                ganadores_str = ", ".join(ganadores) if ganadores else "Nadie"
+                
                 # Eliminar jugadores, manos y la partida
                 await delete_players_and_game(game, session)
 
@@ -611,8 +659,9 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
 
                 return {
                     "success": True,
+                    "winner": ganadores_str,
                     "reason": "El asesino fue revelado!",
-                    "message": f"Partida finalizada. El asesino {asesino_nombre if asesino_nombre else 'Desconocido'} fue revelado"
+                    "message": f"Partida finalizada. Ganadores: {ganadores_str}"
                 }
 
     
@@ -703,6 +752,13 @@ async def take_card_from_draft_logic(
     safe_flag_modified(game, "turn_phase")
     await session.commit()
     await session.refresh(game)
+
+    # Broadcast del nuevo estado del draft a todos los jugadores
+    await manager.broadcast(request.game_id, {
+        "event": "draft_updated",
+        "draft": list(game.draft_deck),
+        "game_id": request.game_id
+    })
 
     return TakeDraftCardResponse(
         taken_card=taken_card,
@@ -858,3 +914,60 @@ async def cancel_game_lobby_logic(request: CancelGameLobbyRequest, session: Asyn
     except Exception as e:
         await session.rollback()
         raise GameError("Error al cancelar la partida", code=500) from e
+
+async def manage_social_disgrace_logic(action: str, request: SocialDisgraceRequest, session: AsyncSession) -> SocialDisgraceResponse:
+   result = await session.execute(select(Game).where(Game.id == request.game_id))
+   game = result.scalars().first()
+  
+   if not game:
+       raise GameError("Partida no encontrada", code=404)
+  
+   player = await session.get(Player, request.player_id)
+  
+   if not player or player.id != request.player_id:
+       raise GameError("Jugador con ID {player_id} no encontrado", code=404)
+
+
+   secretos_jugador = game.secretos_por_jugador.get(str(player.id), [])
+   es_complice = any("Accomplice" in s for s in secretos_jugador)
+  
+   try:
+       match action:
+           #Entrar en desgracia social
+           case "Enter":
+               if(player.is_in_social_disgrace):
+                   raise GameError("Jugador con ID {player_id} está en desgracia social", code=409)
+               if len(secretos_jugador) > 0:
+                   raise GameError("No puedes entrar en desgracia social", code=422)
+               player.is_in_social_disgrace = True
+               await session.commit()
+               return SocialDisgraceResponse(player_id = player.id, social_disgrace=True)
+           #Salir de desgracia social
+           case "Exit":
+               if(not player.is_in_social_disgrace):
+                   raise GameError("Jugador con ID {player_id} no está en desgracia social", code=409)
+               if len(secretos_jugador) == 0:
+                   raise GameError("No puedes salir en desgracia social", code=422)
+               if es_complice:
+                   raise GameError("El cómplice está en desgracia social perpetua", code=422)
+               player.is_in_social_disgrace = False
+               await session.commit()
+               return SocialDisgraceResponse(player_id = player.id, social_disgrace=False)
+           #Jugar en desgracia social
+           case "Play":
+               if not player.is_in_social_disgrace:
+                   raise GameError("Jugador no está en desgracia social", code=422)
+               if request.card_played != "Not So Fast":
+                   raise GameError("No puedes jugar esta carta en desgracia social", code=409)
+               await session.commit()
+               return SocialDisgraceResponse(player_id = player.id, social_disgrace=True)
+           case _:
+               raise GameError("Acción inválida (sólo Enter, Exit o Play)", code=400)
+          
+   except GameError:
+       await session.rollback()
+       raise 
+   except Exception as exc:
+       await session.rollback()
+       raise GameError("Error al smanejar la desgracia social", code=500) from exc
+
