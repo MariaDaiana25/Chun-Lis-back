@@ -37,7 +37,7 @@ def test_effect_ariadne_moves_card_and_marks_modified(monkeypatch):
     assert mock_safe.call_count >= 1
 
 
-def test_effect_another_victim_removes_card_and_marks(monkeypatch):
+def test_effect_another_victim_steal_action_removes_card_and_marks(monkeypatch):
     hand = SimpleNamespace(cards=["Another Victim", "A", "B"])
     game = SimpleNamespace()
     player = SimpleNamespace(id=3, name="bob")
@@ -45,7 +45,7 @@ def test_effect_another_victim_removes_card_and_marks(monkeypatch):
     mock_safe = MagicMock()
     monkeypatch.setattr(card_effects, "safe_flag_modified", mock_safe)
 
-    card_effects.effect_another_victim(game, hand, player)
+    card_effects.effect_another_victim_steal_action(game, hand, player)
 
     # La carta debe eliminarse de la mano
     assert "Another Victim" not in hand.cards
@@ -60,6 +60,6 @@ def test_module_exports_expected_functions():
     funciones será detectado por los tests.
     """
     assert hasattr(card_effects, "effect_ariadne")
-    assert hasattr(card_effects, "effect_another_victim")
+    assert hasattr(card_effects, "effect_another_victim_steal_action")
     assert hasattr(card_effects, "dispatch_card_effect")
 

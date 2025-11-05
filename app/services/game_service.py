@@ -398,6 +398,20 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
     hand = result_hand.scalars().first()
     if not hand:
         raise GameError("Mano no encontrada", code=404)
+    
+    # Validar que el jugador tenga 6 cartas en mano (o que no haya más cartas disponibles)
+    if len(hand.cards) < 6:
+        # Verificar si hay cartas disponibles para levantar
+        deck_has_cards = hasattr(game, 'deck') and game.deck and len(game.deck) > 0
+        draft_has_cards = hasattr(game, 'draft') and game.draft and len(game.draft) > 0
+        
+        if deck_has_cards or draft_has_cards:
+            raise GameError(
+                f"Debes tener 6 cartas en mano antes de terminar tu turno. Actualmente tienes {len(hand.cards)} cartas. "
+                "Usa /deck/draw para levantar del mazo o /draft/take para tomar del draft.",
+                code=400
+            )
+    
     # Permitir terminar el turno si hay cartas en el descarte o si el jugador jugó cartas visibles en la mesa
     # (por ejemplo, "Another Victim" queda en `game.table_cards`).
     player_table_cards = []

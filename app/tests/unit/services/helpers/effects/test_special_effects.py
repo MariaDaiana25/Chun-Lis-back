@@ -28,7 +28,7 @@ def test_dispatch_calls_ariadne(monkeypatch):
 
 def test_dispatch_calls_another_victim(monkeypatch):
     mock_handler = MagicMock()
-    monkeypatch.setattr(card_effects, "effect_another_victim", mock_handler)
+    monkeypatch.setattr(card_effects, "effect_another_victim_steal_action", mock_handler)
 
     player = SimpleNamespace(id=2, name="q")
     game = SimpleNamespace()

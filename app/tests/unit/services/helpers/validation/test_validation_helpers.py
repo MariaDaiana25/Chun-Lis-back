@@ -1,7 +1,7 @@
 import pytest
 from types import SimpleNamespace
 
-from app.tests.mocks.play_set_factories import make_player, make_hand, make_game
+from app.tests.mocks.factories import make_player, make_hand, make_game
 from app.services.helpers.validation.validation_helpers import validate_play_set_request
 from app.services.exceptions import GameError
 from app.utils.set_utils import JOKER

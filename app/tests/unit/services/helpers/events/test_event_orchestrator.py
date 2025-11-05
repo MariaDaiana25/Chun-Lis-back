@@ -1,0 +1,533 @@
+"""
+Tests unitarios para el sistema de eventos.
+
+Siguiendo la guía de Writing Pretty Code:
+- Patrón AAA (Arrange, Act, Assert)
+- Tests claros y descriptivos
+- Uso de mocks para aislar dependencias
+- Fixtures para preparar escenarios comunes
+"""
+import pytest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from app.services.helpers.events import orchestrate_event
+from app.services.exceptions import GameError
+
+
+# =====================================================================
+# FIXTURES Y HELPERS
+# =====================================================================
+
+def make_player(player_id: int, name: str, game_id: str):
+    """Factory para crear un mock de Player."""
+    player = MagicMock()
+    player.id = player_id
+    player.name = name
+    player.game_id = game_id
+    player.is_in_social_disgrace = False
+    player.revealed_secret_indexes = {}
+    return player
+
+
+def make_hand(player_id: int, game_id: str, cards: list[str]):
+    """Factory para crear un mock de Hand."""
+    hand = MagicMock()
+    hand.player_id = player_id
+    hand.game_id = game_id
+    hand.cards = cards.copy()  # Usar copia para evitar mutaciones
+    return hand
+
+
+def make_game(game_id: str, started: bool = True, players: list = None):
+    """Factory para crear un mock de Game."""
+    game = MagicMock()
+    game.id = game_id
+    game.started = started
+    game.finished = False
+    game.players = players or []
+    # turn_order debe contener los NOMBRES de los jugadores (como en producción)
+    game.turn_order = [p.name for p in (players or [])]
+    game.current_turn_index = 0
+    game.turn_phase = "main_action"
+    game.deck = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10"]
+    game.discard_pile = ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"]
+    game.played_sets = []
+    game.table_cards = []
+    game.secretos_por_jugador = {}
+    game.cartas_por_levantar = {}
+    return game
+
+
+def setup_session_mocks(mock_session, game, player, hand, extra_players=None):
+    """
+    Helper para configurar mocks de session correctamente.
+    
+    Args:
+        mock_session: AsyncSession mockeada
+        game: Mock del juego
+        player: Mock del jugador principal
+        hand: Mock de la mano
+        extra_players: Lista de jugadores adicionales (para tests con target_player)
+    """
+    # session.get se llama en este orden: Game, Player, [Player extras opcionales]
+    get_side_effects = [game, player]
+    if extra_players:
+        get_side_effects.extend(extra_players)
+    mock_session.get = AsyncMock(side_effect=get_side_effects)
+    
+    # session.execute se llama para Hand (puede llamarse múltiples veces en algunos tests)
+    mock_hand_result = MagicMock()
+    mock_hand_result.scalars.return_value.first.return_value = hand
+    mock_session.execute = AsyncMock(return_value=mock_hand_result)
+
+
+@pytest.fixture
+def mock_session():
+    """Fixture que crea una AsyncSession mockeada."""
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    return session
+
+
+@pytest.fixture
+def basic_setup(mock_session):
+    """
+    Fixture que prepara un escenario básico con:
+    - 1 jugador
+    - 1 mano con cartas
+    - 1 juego iniciado
+    """
+    player = make_player(1, "Alice", "game-123")
+    hand = make_hand(1, "game-123", ["Early train to Paddington", "Card1", "Card2"])
+    game = make_game("game-123", started=True, players=[player])
+    
+    # Configurar mocks usando helper
+    setup_session_mocks(mock_session, game, player, hand)
+    
+    return {
+        "player": player,
+        "hand": hand,
+        "game": game,
+        "session": mock_session
+    }
+
+
+# =====================================================================
+# TESTS - VALIDACIONES GENERALES
+# =====================================================================
+
+@pytest.mark.asyncio
+async def test_event_requires_game_started(mock_session):
+    """No se puede jugar un evento si la partida no ha comenzado."""
+    # Arrange
+    player = make_player(1, "Alice", "game-123")
+    hand = make_hand(1, "game-123", ["Early train to Paddington"])
+    game = make_game("game-123", started=False, players=[player])
+    
+    setup_session_mocks(mock_session, game, player, hand)
+    
+    # Act & Assert
+    with pytest.raises(GameError) as exc:
+        await orchestrate_event(
+            player_id=1,
+            game_id="game-123",
+            event_card_name="Early train to Paddington",
+            extra_data={},
+            session=mock_session
+        )
+    
+    assert "no ha comenzado" in str(exc.value).lower() or "not started" in str(exc.value).lower() or "fase activa" in str(exc.value).lower()
+
+
+@pytest.mark.asyncio
+async def test_event_requires_player_turn(mock_session):
+    """No se puede jugar un evento si no es el turno del jugador."""
+    # Arrange
+    player1 = make_player(1, "Alice", "game-123")
+    player2 = make_player(2, "Bob", "game-123")
+    hand = make_hand(1, "game-123", ["Early train to Paddington"])
+    game = make_game("game-123", started=True, players=[player1, player2])
+    game.current_turn_index = 1  # Es turno de Bob, no Alice
+    
+    setup_session_mocks(mock_session, game, player1, hand)
+    
+    # Act & Assert
+    with pytest.raises(GameError) as exc:
+        await orchestrate_event(
+            player_id=1,
+            game_id="game-123",
+            event_card_name="Early train to Paddington",
+            extra_data={},
+            session=mock_session
+        )
+    
+    assert "turno" in str(exc.value).lower()
+
+
+@pytest.mark.asyncio
+async def test_event_card_must_be_in_hand(mock_session):
+    """No se puede jugar un evento si no se tiene la carta en la mano."""
+    # Arrange
+    player = make_player(1, "Alice", "game-123")
+    hand = make_hand(1, "game-123", ["Other Card"])  # No tiene el evento
+    game = make_game("game-123", started=True, players=[player])
+    
+    setup_session_mocks(mock_session, game, player, hand)
+    
+    # Act & Assert
+    with pytest.raises(GameError) as exc:
+        await orchestrate_event(
+            player_id=1,
+            game_id="game-123",
+            event_card_name="Early train to Paddington",
+            extra_data={},
+            session=mock_session
+        )
+    
+    assert "no tienes" in str(exc.value).lower() or "not have" in str(exc.value).lower()
+
+
+# =====================================================================
+# TESTS - EARLY TRAIN TO PADDINGTON
+# =====================================================================
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_early_train_moves_six_cards_from_deck_to_discard(mock_broadcast, basic_setup):
+    """Early train to Paddington mueve 6 cartas del mazo al descarte."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Early train to Paddington", "Card1"]
+    setup["game"].deck = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"]
+    setup["game"].discard_pile = ["D1"]
+    
+    initial_deck_size = len(setup["game"].deck)
+    initial_discard_size = len(setup["game"].discard_pile)
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="Early train to Paddington",
+        extra_data={},
+        session=setup["session"]
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["cards_moved"] == 6
+    assert result["effect_applied"]["removed_from_game"] is True
+    assert len(setup["game"].deck) == initial_deck_size - 6
+    assert len(setup["game"].discard_pile) == initial_discard_size + 6
+
+
+@pytest.mark.asyncio
+async def test_early_train_fails_with_empty_deck(mock_session):
+    """Early train to Paddington falla si el mazo está vacío."""
+    # Arrange
+    player = make_player(1, "Alice", "game-123")
+    hand = make_hand(1, "game-123", ["Early train to Paddington"])
+    game = make_game("game-123", started=True, players=[player])
+    game.deck = []  # Mazo vacío
+    
+    setup_session_mocks(mock_session, game, player, hand)
+    
+    # Act & Assert
+    with pytest.raises(GameError) as exc:
+        await orchestrate_event(
+            player_id=1,
+            game_id="game-123",
+            event_card_name="Early train to Paddington",
+            extra_data={},
+            session=mock_session
+        )
+    
+    assert "vacío" in str(exc.value).lower() or "empty" in str(exc.value).lower()
+
+
+# =====================================================================
+# TESTS - CARDS OFF THE TABLE
+# =====================================================================
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_cards_off_table_discards_not_so_fast_from_target(mock_broadcast, mock_session):
+    """Cards off the table descarta todas las 'Not so fast' del jugador objetivo."""
+    # Arrange
+    player = make_player(1, "Alice", "game-123")
+    target = make_player(2, "Bob", "game-123")
+    hand = make_hand(1, "game-123", ["Cards off the table", "Card1"])
+    target_hand = make_hand(2, "game-123", ["Not so fast", "Card2", "Not so fast", "Card3"])
+    game = make_game("game-123", started=True, players=[player, target])
+    
+    # Necesita mockear target_hand aparte
+    mock_target_hand_result = MagicMock()
+    mock_target_hand_result.scalars.return_value.first.return_value = target_hand
+    
+    # setup_session_mocks maneja game y player, pero execute necesita retornar hands múltiples
+    mock_session.get = AsyncMock(side_effect=[game, player, target])
+    
+    mock_hand_result = MagicMock()
+    mock_hand_result.scalars.return_value.first.return_value = hand
+    mock_session.execute = AsyncMock(side_effect=[mock_hand_result, mock_target_hand_result])
+    
+    initial_target_hand_size = len(target_hand.cards)
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="Cards off the table",
+        extra_data={"target_player_id": 2},
+        session=mock_session
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["cards_discarded"] == 2
+    assert result["effect_applied"]["cannot_be_cancelled"] is True
+    assert "Not so fast" not in target_hand.cards
+    assert len(target_hand.cards) == initial_target_hand_size - 2
+
+
+# =====================================================================
+# TESTS - LOOK INTO THE ASHES
+# =====================================================================
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_look_into_ashes_phase1_shows_available_cards(mock_broadcast, basic_setup):
+    """Look into the ashes Fase 1: muestra las últimas 5 cartas del descarte."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Look into the ashes", "Card1"]
+    setup["game"].discard_pile = ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"]
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="Look into the ashes",
+        extra_data={},  # Sin card_selection
+        session=setup["session"]
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["phase"] == "selection"
+    assert len(result["effect_applied"]["available_cards"]) == 5
+    assert result["effect_applied"]["available_cards"] == ["D4", "D5", "D6", "D7", "D8"]
+    assert "Look into the ashes" in setup["hand"].cards  # Carta permanece en mano
+
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_look_into_ashes_phase2_takes_card_from_discard(mock_broadcast, basic_setup):
+    """Look into the ashes Fase 2: toma una carta del descarte a la mano."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Look into the ashes", "Card1", "Card2"]
+    setup["game"].discard_pile = ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"]
+    
+    initial_hand_size = len(setup["hand"].cards)
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="Look into the ashes",
+        extra_data={"card_selection": "D6"},
+        session=setup["session"]
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["phase"] == "completed"
+    assert result["effect_applied"]["card_taken"] == "D6"
+    assert "D6" in setup["hand"].cards
+    assert "D6" not in setup["game"].discard_pile
+    assert "Look into the ashes" not in setup["hand"].cards  # Carta descartada
+
+
+# =====================================================================
+# TESTS - DELAY THE MURDERER'S ESCAPE
+# =====================================================================
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_delay_murderer_phase1_shows_top_five_cards(mock_broadcast, basic_setup):
+    """Delay the murderer's escape Fase 1: muestra últimas 5 del descarte."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Delay the murderer's escape!", "Card1"]
+    setup["game"].discard_pile = ["D1", "D2", "D3", "D4", "D5", "D6"]
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="Delay the murderer's escape!",
+        extra_data={},  # Sin card_selection
+        session=setup["session"]
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["phase"] == "selection"
+    assert len(result["effect_applied"]["available_cards"]) == 5
+
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_delay_murderer_phase2_moves_cards_to_deck_bottom(mock_broadcast, basic_setup):
+    """Delay the murderer's escape Fase 2: mueve cartas al fondo del mazo."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Delay the murderer's escape!", "Card1"]
+    setup["game"].discard_pile = ["D1", "D2", "D3", "D4", "D5", "D6"]
+    setup["game"].deck = ["C1", "C2"]
+    
+    initial_deck_size = len(setup["game"].deck)
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="Delay the murderer's escape!",
+        extra_data={"card_selection": ["D3", "D5"]},
+        session=setup["session"]
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["phase"] == "completed"
+    assert result["effect_applied"]["cards_moved"] == 2
+    assert len(setup["game"].deck) == initial_deck_size + 2
+    assert "D3" in setup["game"].deck
+    assert "D5" in setup["game"].deck
+    assert "D3" not in setup["game"].discard_pile
+
+
+# =====================================================================
+# TESTS - ANOTHER VICTIM
+# =====================================================================
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_another_victim_discards_target_played_set(mock_broadcast, mock_session):
+    """Another Victim descarta un set jugado del jugador objetivo."""
+    # Arrange
+    player = make_player(1, "Alice", "game-123")
+    target = make_player(2, "Bob", "game-123")
+    hand = make_hand(1, "game-123", ["Another Victim", "Card1"])
+    game = make_game("game-123", started=True, players=[player, target])
+    
+    game.played_sets = [
+        {
+            "player_id": 2,
+            "player_name": "Bob",
+            "type": "Miss Marple",
+            "cards": ["Miss Marple", "Miss Marple"]
+        }
+    ]
+    
+    # Configurar mocks para game, player, y target
+    mock_session.get = AsyncMock(side_effect=[game, player, target])
+    
+    mock_hand_result = MagicMock()
+    mock_hand_result.scalars.return_value.first.return_value = hand
+    mock_session.execute = AsyncMock(return_value=mock_hand_result)
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="Another Victim",
+        extra_data={"set_index": 0, "target_player_id": 2},
+        session=mock_session
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["set_stolen"] is True
+    # Verificar que el set ahora pertenece al player (Alice, id=1)
+    assert game.played_sets[0]["player_id"] == 1
+    assert game.played_sets[0]["player_name"] == "Alice"
+    assert game.played_sets[0]["stolen"] is True
+    assert game.played_sets[0]["stolen_from"] == 2
+
+
+# =====================================================================
+# TESTS - AND THEN THERE WAS ONE MORE
+# =====================================================================
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_one_more_secret_hides_revealed_secret(mock_broadcast, mock_session):
+    """And then there was one more... oculta un secreto revelado."""
+    # Arrange
+    player = make_player(1, "Alice", "game-123")
+    target = make_player(2, "Bob", "game-123")
+    target.revealed_secret_indexes = {"2": [1]}  # Índice 1 revelado
+    
+    hand = make_hand(1, "game-123", ["And then there was one more...", "Card1"])
+    game = make_game("game-123", started=True, players=[player, target])
+    game.secretos_por_jugador = {"2": ["Secret1", "Secret2", "Secret3"]}
+    
+    # Configurar mocks para game, player, y target
+    mock_session.get = AsyncMock(side_effect=[game, player, target])
+    
+    mock_hand_result = MagicMock()
+    mock_hand_result.scalars.return_value.first.return_value = hand
+    mock_session.execute = AsyncMock(return_value=mock_hand_result)
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="And then there was one more...",
+        extra_data={"secret_card": "Secret2", "target_player_id": 2},
+        session=mock_session
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["secret_card"] == "Secret2"
+    assert 1 not in target.revealed_secret_indexes.get("2", [])  # Ya no está revelado
+
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
+async def test_one_more_secret_removes_social_disgrace(mock_broadcast, mock_session):
+    """And then there was one more... puede remover desgracia social."""
+    # Arrange
+    player = make_player(1, "Alice", "game-123")
+    target = make_player(2, "Bob", "game-123")
+    target.is_in_social_disgrace = True
+    target.revealed_secret_indexes = {"2": [0]}  # Solo 1 secreto revelado
+    
+    hand = make_hand(1, "game-123", ["And then there was one more...", "Card1"])
+    game = make_game("game-123", started=True, players=[player, target])
+    game.secretos_por_jugador = {"2": ["Secret1"]}
+    
+    # Configurar mocks para game, player, y target
+    mock_session.get = AsyncMock(side_effect=[game, player, target])
+    
+    mock_hand_result = MagicMock()
+    mock_hand_result.scalars.return_value.first.return_value = hand
+    mock_session.execute = AsyncMock(return_value=mock_hand_result)
+    
+    # Act
+    result = await orchestrate_event(
+        player_id=1,
+        game_id="game-123",
+        event_card_name="And then there was one more...",
+        extra_data={"secret_card": "Secret1", "target_player_id": 2},
+        session=mock_session
+    )
+    
+    # Assert
+    assert result["success"] is True
+    assert result["effect_applied"]["social_disgrace_removed"] is True
+    assert target.is_in_social_disgrace is False
