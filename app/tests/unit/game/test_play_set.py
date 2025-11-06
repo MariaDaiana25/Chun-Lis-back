@@ -27,6 +27,12 @@ async def test_play_set_logic_creates_set_and_refills_hand(game_and_hand):
     game.players = [player]
     game.turn_order = [player.name]
     game.current_turn_index = 0
+    
+    # Agregar secretos al jugador para que el efecto de Mr Satterthwaite funcione
+    player.secrets = ["Secret1", "Secret2", "Secret3"]
+    player.revealed_secrets = []
+    game.secretos_por_jugador = {str(player.id): ["Secret1", "Secret2", "Secret3"]}
+    game.revealed_secrets = {}
 
     session.get = AsyncMock(return_value=player)
 
@@ -34,6 +40,8 @@ async def test_play_set_logic_creates_set_and_refills_hand(game_and_hand):
         game_id=game.id,
         player_id=player.id,
         card_ids=["Mr Satterthwaite", "Harley Quin Wildcard"],
+        effect_target_player_id=player.id,
+        effect_secret_index=0,
     )
 
     from unittest.mock import patch
@@ -252,6 +260,8 @@ async def test_play_set_logic_add_ariadne_to_other_player_set(game_and_hand):
     other_player.id = 1
     other_player.name = "otro"
     other_player.game_id = game.id
+    other_player.secrets = ["Secret1", "Secret2", "Secret3"]
+    other_player.revealed_secrets = []
 
     player.id = 2
     player.name = "Player2"
@@ -268,6 +278,8 @@ async def test_play_set_logic_add_ariadne_to_other_player_set(game_and_hand):
     }]
     game.turn_order = [player.name, other_player.name]
     game.current_turn_index = 0
+    game.secretos_por_jugador = {str(other_player.id): ["Secret1", "Secret2", "Secret3"]}
+    game.revealed_secrets = {}
 
     session.get = AsyncMock(return_value=player)
 
@@ -276,6 +288,8 @@ async def test_play_set_logic_add_ariadne_to_other_player_set(game_and_hand):
         player_id=player.id,
         card_ids=["Ariadne Oliver"],
         target_set_index=0,
+        effect_target_player_id=other_player.id,
+        effect_secret_index=0,
     )
 
     from unittest.mock import patch

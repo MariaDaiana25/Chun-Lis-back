@@ -10,13 +10,15 @@ from app.models.hand_model import Hand
 from app.services.exceptions import GameError
 from app.utils.websockets_manager import ConnectionManager
 from app.utils.sqlalchemy_safe import safe_flag_modified
-from app.services.helpers.play.play_set_utils import set_cartas_por_levantar
+from app.services.helpers.play.play_utils import set_cartas_por_levantar
+from app.services.helpers.common import (
+    load_game_entity,
+    load_player_entity,
+    load_hand_entity
+)
 
 from .event_utils import (
     EVENT_CARDS,
-    load_game_entity,
-    load_player_entity,
-    load_hand_entity,
     handle_event_card_discard
 )
 from .validation import validate_event_play, validate_extra_data_for_event
