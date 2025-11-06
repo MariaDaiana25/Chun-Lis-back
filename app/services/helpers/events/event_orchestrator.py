@@ -26,9 +26,11 @@ from .effects import (
     effect_look_into_ashes,
     effect_and_then_there_was_one_more,
     effect_delay_murderer_escape,
-    effect_early_train_to_paddington
+    effect_early_train_to_paddington,
+    effect_card_trade,
+    effect_point_your_suspicions,
+    effect_dead_card_folly
 )
-
 
 manager = ConnectionManager()
 
@@ -186,7 +188,16 @@ async def dispatch_event_effect(
         ),
         "Early train to Paddington": lambda: effect_early_train_to_paddington(
             game
-        )
+        ),
+        "Card Trade": lambda: effect_card_trade(
+            game, player, extra_data, session
+        ),
+        "Point your Suspicions": lambda: effect_point_your_suspicions(
+            game, player, extra_data, session
+        ),
+        "Dead Card Folly": lambda: effect_dead_card_folly(
+            game, player, extra_data, session
+        ),
     }
     
     handler = effect_handlers.get(event_card_name)
