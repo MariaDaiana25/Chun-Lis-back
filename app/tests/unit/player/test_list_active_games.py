@@ -61,7 +61,55 @@ async def test_list_active_games_player_not_exist():
         await list_active_games_logic(request, mock_session)
 
     assert e.value.code == 404
-    assert "jugador" in str(e.value).lower()
+    assert "no encontrado" in str(e.value).lower()
     
 #------------------------------------------------------------------------------------------------------
 
+@pytest.mark.asyncio
+async def test_list_active_games_other_player_games():
+    #Listar partidas activas pero el jugador intenta acceder a la lista de otro jugador
+    request = ActiveGameRequest(player_id=1)
+    
+    player = Player(id=2, name="Mengano", birthdate="2000-01-01", game_id="game_1")
+    
+    mock_session = AsyncMock()
+    mock_session.get.return_value = player
+    
+    with pytest.raises(GameError) as e:
+        await list_active_games_logic(request, mock_session)
+
+    assert e.value.code == 403
+    assert "no coincide" in str(e.value).lower()
+    
+#-------------------------------------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_list_active_games_finished_game():
+    #Listar partidas activas pero el jugador sigue conectado en una partida finalzada
+    player = Player(id=1, name="Fulano", birthdate="2000-01-01")
+
+    game = Game(
+        id="game_1",
+        started=True,
+        finished=True,
+        max_players=4,
+        turn_order=["Fulano"],
+        current_turn_index=0
+    )
+    game.players = [player]
+    player.game_id = "game_1"
+
+    mock_session = AsyncMock()
+    mock_session.get.return_value = player
+
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.all.return_value = [game]
+    mock_session.execute.return_value = mock_result
+
+    request = ActiveGameRequest(player_id=1)
+
+    with pytest.raises(GameError) as e:
+        await list_active_games_logic(request, mock_session)
+
+    assert e.value.code == 503
+    assert "finalizada" in str(e.value).lower()

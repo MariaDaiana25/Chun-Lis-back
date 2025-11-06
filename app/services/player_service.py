@@ -37,6 +37,9 @@ async def list_active_games_logic (request: ActiveGameRequest, session: AsyncSes
     player = await session.get(Player, request.player_id)
     if not player:
         raise GameError("Jugador con ID {player_id} no encontrado", code=404)
+    
+    if str(player.id) != str(request.player_id):
+        raise GameError("Jugador con ID {request.player_id} no coincide con el solicitado", code=403)
 
     result = await session.execute(select(Game))
     games = result.scalars().all()
