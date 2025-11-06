@@ -23,7 +23,7 @@ class HideSecretResponse(BaseModel):
 
 class StealSecretRequest(BaseModel):
     game_id: str
-    secret: str
+    secret_index: int
     destination_player: int
     origin_player: int
 

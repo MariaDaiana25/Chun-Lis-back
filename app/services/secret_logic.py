@@ -174,57 +174,48 @@ async def steal_secret_logic(request: StealSecretRequest, session: AsyncSession)
     origin_player = await session.get(Player, request.origin_player)
     destination_player = await session.get(Player, request.destination_player)
 
-    if game is None or origin_player is None or destination_player is None or request.secret is None:
+    if game is None or origin_player is None or destination_player is None:
         raise GameError("Bad request")
 
     origin_key = str(request.origin_player)
     dest_key = str(request.destination_player)
     
     dest_secrets = game.secretos_por_jugador.get(dest_key, [])
-    secret_stolen = None
-    stolen_index = None
+    stolen_index = request.secret_index
 
+    if not (0 <= stolen_index < len(dest_secrets)):
+        raise GameError(f"Invalid secret index {stolen_index} for player {request.destination_player}")
+
+    dest_revealed_indexes = destination_player.revealed_secret_indexes.get(dest_key, [])
+    if stolen_index not in dest_revealed_indexes:
+        raise GameError(f"Cannot steal secret at index {stolen_index}: It is not revealed.")
+    
     try:
-        # Buscar el secreto a robar
-        for idx, secret in enumerate(dest_secrets):
-            if secret == request.secret:
-                # Verificar que no est� revelado (no se pueden robar secretos revelados)
-                dest_revealed_indexes = destination_player.revealed_secret_indexes.get(dest_key, [])
-                if idx in dest_revealed_indexes:
-                    raise GameError(f"Cannot steal revealed secret")
-                
-                secret_stolen = secret
-                stolen_index = idx
-                break
-
-        if secret_stolen is None:
-            raise GameError(f"Secret {request.secret} not found for player {request.destination_player}")
-        
-        # NUEVO: Remover el secreto de la posici�n del jugador destino
-        dest_secrets.pop(stolen_index)
-        
-        # Actualizar los �ndices revelados del jugador destino (restar 1 a �ndices mayores)
-        dest_revealed_indexes = destination_player.revealed_secret_indexes.get(dest_key, [])
+        secret_stolen = dest_secrets.pop(stolen_index)
         updated_revealed = []
         for idx in dest_revealed_indexes:
             if idx < stolen_index:
                 updated_revealed.append(idx)
             elif idx > stolen_index:
                 updated_revealed.append(idx - 1)
-            # Si idx == stolen_index, no agregamos (el secreto robado estaba revelado, caso raro)
-        
         destination_player.revealed_secret_indexes[dest_key] = updated_revealed
-        
-        # Agregar el secreto al jugador origen
         game.secretos_por_jugador.setdefault(origin_key, []).append(secret_stolen)
         
         safe_flag_modified(game, "secretos_por_jugador")
         safe_flag_modified(destination_player, "revealed_secret_indexes")
-
-        # Verificar desgracia social
+        
         if len(dest_secrets) == 0:
             destination_player.is_in_social_disgrace = True
             await manager.broadcast(game.id, {"event": "social_disgrace", "player_name": destination_player.name, "game_id": game.id, "message": "El jugador se encuentra en desgracia social"})
+        else:
+            await manager.broadcast(
+                game.id,
+                {
+                    "event": "player_update",
+                    "game_id": game.id,
+                    "message": f"{origin_player.name} ha robado un secreto de {destination_player.name}."
+                }
+            )
         
         await session.commit()
     except Exception as e:
