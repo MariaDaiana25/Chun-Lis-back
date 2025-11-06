@@ -202,3 +202,16 @@ class SocialDisgraceResponse(BaseModel):
    player_id: int
    social_disgrace: bool
 
+class ActiveGameInfo (BaseModel):
+    game_id: str
+    status: bool
+    num_players: int
+    actual_player_turn: str
+
+class ActiveGameRequest (BaseModel):
+    player_id: int
+    
+class ActiveGameResponse (BaseModel):
+    player_id: int
+    active_games: list[ActiveGameInfo]
+    
