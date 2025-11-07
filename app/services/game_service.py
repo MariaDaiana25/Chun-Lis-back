@@ -34,8 +34,8 @@ from app.utils.set_utils import (
     #ARIADNE,
 )
 from sqlalchemy.orm import selectinload
-from app.services.helpers.play.play_orchestrator import orchestrate_play_set
-from app.services.helpers.steal import orchestrate_steal_set
+from app.services.helpers.play.play_set_helpers import orchestrate_play_set
+from app.services.helpers.steal.steal_set_helpers import orchestrate_steal_set
 import uuid
 from datetime import datetime
 from app.schemas.deck_schema import DeckResponse
@@ -254,7 +254,7 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         game.turn_order = turn_order  # Guardar el orden de turnos
         
         CARTAS_SECRETOS = 3
-        CARTAS_ALEATORIAS = 5  # Cambiado: cada jugador recibe 5 aleatorias + 1 "Not so fast..."
+        CARTAS_INICIALES = 6
         jugadores = game.players
 
         # Generar ambos mazos
@@ -332,14 +332,13 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                     break
 
         # Repartir cartas iniciales desde el mazo principal
-        # Según las reglas: 1 "Not so fast..." + 5 cartas aleatorias = 6 cartas totales
         mazo_principal_copia = [c for c in mazo_principal if c != "Murderer Escapes!"]
         random.shuffle(mazo_principal_copia)
         manos_por_jugador = {}
         for player in jugadores:
-            cartas_a_repartir = ["Not so fast"]  # Empezar con 1 "Not so fast..." garantizada
+            cartas_a_repartir = []
             i = 0
-            while i < CARTAS_ALEATORIAS and mazo_principal_copia:
+            while i < CARTAS_INICIALES and mazo_principal_copia:
                 carta = mazo_principal_copia.pop(0)
                 cartas_a_repartir.append(carta)
                 i += 1

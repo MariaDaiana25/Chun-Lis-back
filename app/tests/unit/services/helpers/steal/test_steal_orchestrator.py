@@ -8,16 +8,15 @@ Siguiendo la guía de Writing Pretty Code:
 - Fixtures para preparar escenarios comunes
 
 Este archivo testea el ORCHESTRATOR (capa media):
-- orchestrate_steal_set() de app/services/helpers/steal/steal_orchestrator.py
+- orchestrate_steal_set() de app/services/helpers/steal/steal_set_helpers.py
 
 Para tests del SERVICE LAYER ver:
 - app/tests/unit/game/test_steal_set.py (testea game_service.steal_set_logic)
 """
 import pytest
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.services.helpers.steal import orchestrate_steal_set, perform_steal
+from app.services.helpers.steal.steal_set_helpers import orchestrate_steal_set
 from app.services.exceptions import GameError
 from app.schemas.schemas import StealSetRequest
 
@@ -140,7 +139,7 @@ def steal_setup(mock_session):
 # =====================================================================
 
 @pytest.mark.asyncio
-@patch('app.services.helpers.steal.steal_orchestrator.manager.broadcast')
+@patch('app.services.helpers.steal.steal_set_helpers.manager.broadcast')
 async def test_orchestrate_steal_set_steals_set_successfully(mock_broadcast, steal_setup):
     """orchestrate_steal_set debe robar un set exitosamente y hacer broadcast."""
     # Arrange
@@ -171,7 +170,7 @@ async def test_orchestrate_steal_set_steals_set_successfully(mock_broadcast, ste
 
 
 @pytest.mark.asyncio
-@patch('app.services.helpers.steal.steal_orchestrator.manager.broadcast')
+@patch('app.services.helpers.steal.steal_set_helpers.manager.broadcast')
 async def test_orchestrate_steal_set_removes_another_victim_from_hand(mock_broadcast, steal_setup):
     """orchestrate_steal_set debe remover 'Another Victim' de la mano."""
     # Arrange
@@ -344,47 +343,3 @@ async def test_orchestrate_steal_set_fails_if_not_players_turn(mock_session):
         await orchestrate_steal_set(mock_session, "game-123", request)
     
     assert "turno" in str(exc.value).lower()
-
-
-# =====================================================================
-# TESTS - perform_steal (función auxiliar)
-# =====================================================================
-
-@pytest.mark.asyncio
-async def test_perform_steal_transfers_ownership_and_applies_effects():
-    """perform_steal debe transferir propiedad del set y aplicar efectos de Another Victim."""
-    # Arrange
-    game = SimpleNamespace(
-        id="g1",
-        played_sets=[{"player_id": 1, "player_name": "alice", "cards": ["A"], "type": "pair"}],
-        table_cards=None,
-        current_turn_index=5,
-    )
-    player = SimpleNamespace(id=2, name="bob")
-    target_player = SimpleNamespace(id=1, name="alice")
-    hand = SimpleNamespace(cards=["Another Victim", "c1", "c2", "c3", "c4", "c5"])
-    
-    # Act
-    res = await perform_steal(game, hand, player, target_player, set_index=0, 
-                             preferred_source=None, draft_index=None, session=None)
-    
-    # Assert
-    # 1. Set cambió de dueño
-    assert game.played_sets[0]["player_id"] == player.id
-    assert game.played_sets[0]["player_name"] == "bob"
-    assert game.played_sets[0].get("stolen") is True
-    assert game.played_sets[0].get("stolen_from") == target_player.id
-    
-    # 2. Another Victim removida de la mano
-    assert "Another Victim" not in hand.cards
-    
-    # 3. Carta registrada en table_cards
-    assert isinstance(game.table_cards, list)
-    assert any(tc.get("card") == "Another Victim" and tc.get("player_id") == player.id 
-              for tc in game.table_cards)
-    
-    # 4. Fase cambiada
-    assert game.turn_phase == "discard_and_end_turn"
-    
-    # 5. No se dibujaron cartas (sin session/preferred_source)
-    assert res["drawn"] == []

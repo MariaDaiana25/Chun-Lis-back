@@ -4,7 +4,7 @@ Router para las cartas de evento.
 Endpoints:
 - POST /game/{game_id}/events/play-event: Jugar una carta de evento
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_async_session
@@ -57,20 +57,16 @@ router = APIRouter()
     }
 )
 async def play_event_card(
-   game_id: str,
-   request: PlayEventRequest,
-   session: AsyncSession = Depends(get_async_session)
+    game_id: str,
+    request: PlayEventRequest,
+    session: AsyncSession = Depends(get_async_session)
 ):
-   """Jugar una carta de evento durante el turno."""
-   # Asegurar que game_id del path coincide con el del body
-   if request.game_id != game_id:
-      raise GameError(
-         f"game_id en URL ({game_id}) no coincide con game_id en body ({request.game_id})",
-         code=400
-      )
-
-   try:
-      return await play_event_card_logic(request, session)
-   except GameError as e:
-      # Normalizar errores de juego a respuestas HTTP con código apropiado
-      raise HTTPException(status_code=e.code or 400, detail=str(e)) from e
+    """Jugar una carta de evento durante el turno."""
+    # Asegurar que game_id del path coincide con el del body
+    if request.game_id != game_id:
+        raise GameError(
+            f"game_id en URL ({game_id}) no coincide con game_id en body ({request.game_id})",
+            code=400
+        )
+    
+    return await play_event_card_logic(request, session)
