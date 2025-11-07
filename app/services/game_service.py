@@ -273,6 +273,49 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
                     i += 1
                 secretos_por_jugador[player.id] = secretos
 
+        # Evitar que un mismo jugador reciba tanto el asesino como el cómplice
+        MURDERER_STR = "You're the Murderer!!"
+        ACCOMPLICE_VARIANTS = ("You're the Accomplice!", "You're the Accomplice!!")
+
+        for pid, secrets in secretos_por_jugador.items():
+            # Si este jugador tiene asesino y también algún cómplice, intentar mover el cómplice
+            if MURDERER_STR in secrets:
+                for accomp in ACCOMPLICE_VARIANTS:
+                    if accomp in secrets:
+                        moved = False
+                        # Primer intento: buscar otro jugador sin secretos especiales y con al menos una carta 'Secret'
+                        for other_pid, other_secrets in secretos_por_jugador.items():
+                            if other_pid == pid:
+                                continue
+                            has_special = any(s == MURDERER_STR or s in ACCOMPLICE_VARIANTS for s in other_secrets)
+                            if not has_special:
+                                try:
+                                    idx_accomp = secrets.index(accomp)
+                                    idx_other = other_secrets.index('Secret')
+                                except ValueError:
+                                    # Si no hay 'Secret' en el otro jugador, seguir buscando
+                                    continue
+                                # Intercambiar para que el otro jugador reciba el cómplice y este jugador recupere un 'Secret'
+                                other_secrets[idx_other], secrets[idx_accomp] = secrets[idx_accomp], other_secrets[idx_other]
+                                moved = True
+                                break
+
+                        # Fallback: si no encontramos un jugador sin especiales, intercambiar con cualquier jugador que tenga 'Secret'
+                        if not moved:
+                            for other_pid, other_secrets in secretos_por_jugador.items():
+                                if other_pid == pid:
+                                    continue
+                                try:
+                                    idx_accomp = secrets.index(accomp)
+                                    idx_other = other_secrets.index('Secret')
+                                except ValueError:
+                                    continue
+                                other_secrets[idx_other], secrets[idx_accomp] = secrets[idx_accomp], other_secrets[idx_other]
+                                moved = True
+                                break
+                        # Una vez movido (o intentado), no seguir buscando más variantes para este jugador
+                        break
+
         # Verificar y asignar asesino si no fue entregado
         asesino_entregado = False
         for secretos in secretos_por_jugador.values():
