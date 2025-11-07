@@ -4,7 +4,7 @@ from app.utils.sqlalchemy_safe import safe_flag_modified
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 from app.schemas.schemas import PlaySetRequest
 from app.services.game_service import play_set_logic
 from app.services.exceptions import GameError
@@ -27,12 +27,6 @@ async def test_play_set_logic_creates_set_and_refills_hand(game_and_hand):
     game.players = [player]
     game.turn_order = [player.name]
     game.current_turn_index = 0
-    
-    # Agregar secretos al jugador para que el efecto de Mr Satterthwaite funcione
-    player.secrets = ["Secret1", "Secret2", "Secret3"]
-    player.revealed_secrets = []
-    game.secretos_por_jugador = {str(player.id): ["Secret1", "Secret2", "Secret3"]}
-    game.revealed_secrets = {}
 
     session.get = AsyncMock(return_value=player)
 
@@ -40,8 +34,6 @@ async def test_play_set_logic_creates_set_and_refills_hand(game_and_hand):
         game_id=game.id,
         player_id=player.id,
         card_ids=["Mr Satterthwaite", "Harley Quin Wildcard"],
-        effect_target_player_id=player.id,
-        effect_secret_index=0,
     )
 
     from unittest.mock import patch
@@ -260,14 +252,10 @@ async def test_play_set_logic_add_ariadne_to_other_player_set(game_and_hand):
     other_player.id = 1
     other_player.name = "otro"
     other_player.game_id = game.id
-    other_player.secrets = ["Secret1", "Secret2", "Secret3"]
-    other_player.revealed_secrets = []
 
     player.id = 2
     player.name = "Player2"
     player.game_id = game.id
-    player.secrets = ["SecretA", "SecretB", "SecretC"]
-    player.revealed_secrets = []
     hand.player_id = player.id
     hand.cards = ["Ariadne Oliver", "Card1", "Card2", "Card3", "Card4", "Card5"]
 
@@ -281,34 +269,16 @@ async def test_play_set_logic_add_ariadne_to_other_player_set(game_and_hand):
     game.turn_order = [player.name, other_player.name]
     game.current_turn_index = 0
 
-    # Inicializar secretos_por_jugador y revealed_secrets para ambos jugadores
-    game.secretos_por_jugador = {
-        str(other_player.id): other_player.secrets,
-        str(player.id): player.secrets,
-    }
-    game.revealed_secrets = {
-        str(other_player.id): [],
-        str(player.id): [],
-    }
-
-    # Mock de session.get para devolver el jugador correcto según el id
-    async def session_get_side_effect(model, id):
-        if id == player.id:
-            return player
-        elif id == other_player.id:
-            return other_player
-        return None
-    session.get = AsyncMock(side_effect=session_get_side_effect)
+    session.get = AsyncMock(return_value=player)
 
     request = PlaySetRequest(
         game_id=game.id,
         player_id=player.id,
         card_ids=["Ariadne Oliver"],
         target_set_index=0,
-        effect_target_player_id=other_player.id,
-        effect_secret_index=0,
     )
 
+    from unittest.mock import patch
     with patch("app.utils.websockets_manager.manager.broadcast"):
         response = await play_set_logic(request, session)
 

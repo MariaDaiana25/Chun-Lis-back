@@ -1,11 +1,10 @@
 """
-Utilidades comunes para la manipulación de jugadas y sets.
-Incluye helpers para table_cards, cartas_por_levantar y operaciones básicas.
+Utilidades específicas para la manipulación de jugadas y sets.
+Incluye helpers para table_cards, cartas_por_levantar, y lógica auxiliar de bajo nivel.
 """
 
 from datetime import datetime
 from app.utils.sqlalchemy_safe import safe_flag_modified
-
 
 def set_cartas_por_levantar(game, player_id, needed: int):
     """

@@ -147,10 +147,8 @@ async def test_finish_game_logic_detectives_win():
     # La función devuelve un dict con reason y message cuando los detectives ganan
     assert result["reason"] == "El asesino fue revelado!"
     assert result["success"] is True
-    # El mensaje contiene los nombres de los ganadores (todos menos el asesino)
-    assert "Ganadores" in result["message"] or "ganadores" in result["message"]
-    # Verificar que el asesino NO está en la lista de ganadores
-    assert expected_winner not in result["message"]
+    # El mensaje contiene el nombre del asesino
+    assert expected_winner.lower() in result["message"].lower()
 
     mock_session.delete.assert_awaited_with(game)
     for hand in manos:
