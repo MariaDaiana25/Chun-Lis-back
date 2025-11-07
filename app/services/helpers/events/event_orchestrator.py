@@ -177,7 +177,7 @@ async def dispatch_event_effect(
             game, player, extra_data, session
         ),
         "Another Victim": lambda: effect_another_victim(
-            game, player, extra_data, session
+            game, player, extra_data, session, hand=hand
         ),
         "Look into the ashes": lambda: effect_look_into_ashes(
             game, hand, extra_data

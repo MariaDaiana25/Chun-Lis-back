@@ -7,9 +7,11 @@ You now own this set."
 """
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from app.models.game_model import Game
 from app.models.player_model import Player
+from app.models.hand_model import Hand
 from app.services.exceptions import GameError
 from app.utils.sqlalchemy_safe import safe_flag_modified
 
@@ -18,7 +20,8 @@ async def effect_another_victim(
     game: Game,
     player: Player,
     extra_data: dict[str, Any],
-    session: AsyncSession
+    session: AsyncSession,
+    hand: Hand | None = None
 ) -> dict[str, Any]:
     """
     Another Victim effect.
@@ -68,36 +71,32 @@ async def effect_another_victim(
     if not target_player:
         raise GameError("Jugador objetivo no encontrado", code=404)
     
-    # Transferir propiedad del set
-    original_owner_name = target_set["player_name"]
-    target_set["player_id"] = player.id
-    target_set["player_name"] = player.name
-    target_set["stolen"] = True
-    target_set["stolen_from"] = target_player_id
-    target_set["stolen_from_name"] = original_owner_name
-    target_set["stolen_at"] = game.current_turn_index
-    target_set["usable_from_turn"] = game.current_turn_index + 1
-    
-    # Registrar en table_cards
-    if not hasattr(game, 'table_cards') or game.table_cards is None:
-        game.table_cards = []
-    
-    game.table_cards.append({
-        "action": "stole_set_via_event",
-        "player_id": player.id,
-        "player_name": player.name,
-        "set_index": set_index,
-        "event_card": "Another Victim"
-    })
-    
-    # Marcar modificaciones
-    safe_flag_modified(game, "played_sets")
-    safe_flag_modified(game, "table_cards")
-    
+    # Importar helpers de steal
+    from app.services.helpers.steal.steal_utils import transfer_set_ownership
+    from app.services.helpers.steal.effects.steal_effects import apply_another_victim_effect, register_visible_card
+
+    # Transferir propiedad usando helper
+    transfer_set_ownership(game, set_index, player, target_player)
+
+    # Remover y descartar carta usando helper
+    # Preferir la mano pasada por el orquestador (evita lazy-load de relaciones)
+    if hand is None:
+        # Cargar la mano del jugador de forma explícita (async) para evitar lazy-loading
+        result = await session.execute(
+            select(Hand).where(Hand.player_id == player.id, Hand.game_id == game.id)
+        )
+        hand = result.scalars().first()
+
+    if hand:
+        apply_another_victim_effect(game, hand, player)
+
+    # Registrar carta visible en la mesa
+    register_visible_card(game, player)
+
     return {
         "set_stolen": True,
         "set_index": set_index,
         "stolen_from": target_player_id,
-        "stolen_from_name": original_owner_name,
+        "stolen_from_name": target_player.name,
         "set_type": target_set.get("type", "unknown")
     }

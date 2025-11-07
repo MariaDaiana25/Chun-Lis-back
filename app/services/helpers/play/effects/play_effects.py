@@ -8,10 +8,6 @@ from app.services.exceptions import GameError
 from app.utils.sqlalchemy_safe import safe_flag_modified
 from app.utils.set_utils import create_set_entry, classify_cards, check_requirements, JOKER
 from app.services.helpers.play.effects.detective_effects import effect_ariadne_oliver
-from app.services.game_service import take_card_from_draft_logic
-from app.services.card_service import draw_from_deck
-from app.schemas.card_schema import DrawFromDeckRequest
-from app.schemas.schemas import TakeDraftCardRequest
 from app.models.player_model import Player
 
 from ..play_utils import set_cartas_por_levantar, add_table_card, add_cards_to_own_set
@@ -241,9 +237,15 @@ async def _replenish_hand_async(game_id, player_id, session, needed, preferred_s
         Lista de cartas robadas
     """
     
+    # Importanciones locales para evitar dependencias circulares
+    from app.services.game_service import take_card_from_draft_logic
+    from app.services.card_service import draw_from_deck
+    from app.schemas.card_schema import DrawFromDeckRequest
+    from app.schemas.schemas import TakeDraftCardRequest
+
     drawn = []
     draft_idx_list = []
-    
+
     if isinstance(draft_indexes, int):
         draft_idx_list = [draft_indexes]
     elif isinstance(draft_indexes, list):
