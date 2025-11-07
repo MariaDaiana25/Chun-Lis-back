@@ -5,7 +5,7 @@ Siguiendo la guía de Writing Pretty Code:
 - Patrón AAA (Arrange, Act, Assert)
 - Tests claros y descriptivos
 - Uso de mocks para aislar dependencias
-- Fixtures para preparar escenarios comunes
+- Fixtures compartidas en conftest.py (patrón events/)
 
 Este archivo testea el ORCHESTRATOR (capa media):
 - orchestrate_play_set() de app/services/helpers/play/play_set_helpers.py
@@ -14,110 +14,13 @@ Para tests del SERVICE LAYER ver:
 - app/tests/unit/game/test_play_set.py (testea game_service.play_set_logic)
 """
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
-from app.services.helpers.play.play_set_helpers import orchestrate_play_set
+from app.services.helpers.play.play_orchestrator import orchestrate_play_set
 from app.services.exceptions import GameError
 from app.schemas.schemas import PlaySetRequest
-
-
-# =====================================================================
-# FIXTURES Y HELPERS
-# =====================================================================
-
-def make_player(player_id: int, name: str, game_id: str):
-    """Factory para crear un mock de Player."""
-    player = MagicMock()
-    player.id = player_id
-    player.name = name
-    player.game_id = game_id
-    return player
-
-
-def make_hand(player_id: int, game_id: str, cards: list[str]):
-    """Factory para crear un mock de Hand."""
-    hand = MagicMock()
-    hand.player_id = player_id
-    hand.game_id = game_id
-    hand.cards = cards.copy()  # Usar copia para evitar mutaciones
-    return hand
-
-
-def make_game(game_id: str, started: bool = True, players: list = None):
-    """Factory para crear un mock de Game."""
-    game = MagicMock()
-    game.id = game_id
-    game.started = started
-    game.finished = False
-    game.players = players or []
-    game.turn_order = [p.name for p in (players or [])]
-    game.current_turn_index = 0
-    game.turn_phase = "main_action"
-    game.deck = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"]
-    game.discard_pile = []
-    game.played_sets = []
-    game.table_cards = []
-    return game
-
-
-def setup_session_mocks(mock_session, game, player, hand):
-    """
-    Helper para configurar mocks de session correctamente.
-    
-    Args:
-        mock_session: AsyncSession mockeada
-        game: Mock del juego
-        player: Mock del jugador
-        hand: Mock de la mano
-    """
-    # session.execute se llama para Game y Hand
-    mock_game_result = MagicMock()
-    mock_game_result.scalars.return_value.first.return_value = game
-    
-    mock_hand_result = MagicMock()
-    mock_hand_result.scalars.return_value.first.return_value = hand
-    
-    mock_session.execute = AsyncMock(side_effect=[mock_game_result, mock_hand_result])
-    
-    # session.get se llama para Player
-    mock_session.get = AsyncMock(return_value=player)
-    
-    # session operations
-    mock_session.commit = AsyncMock()
-    mock_session.refresh = AsyncMock()
-    mock_session.rollback = AsyncMock()
-
-
-@pytest.fixture
-def mock_session():
-    """Fixture que crea una AsyncSession mockeada."""
-    session = AsyncMock()
-    session.commit = AsyncMock()
-    session.refresh = AsyncMock()
-    session.rollback = AsyncMock()
-    return session
-
-
-@pytest.fixture
-def basic_setup(mock_session):
-    """
-    Fixture que prepara un escenario básico con:
-    - 1 jugador
-    - 1 mano con cartas
-    - 1 juego iniciado
-    """
-    player = make_player(1, "Alice", "game-123")
-    hand = make_hand(1, "game-123", ["Miss Marple", "Miss Marple", "Miss Marple", "Card4", "Card5"])
-    game = make_game("game-123", started=True, players=[player])
-    
-    setup_session_mocks(mock_session, game, player, hand)
-    
-    return {
-        "player": player,
-        "hand": hand,
-        "game": game,
-        "session": mock_session
-    }
+from app.tests.mocks.factories import make_player, make_hand, make_game
+from app.tests.unit.services.helpers.play.conftest import setup_session_mocks
 
 
 # =====================================================================
@@ -125,7 +28,7 @@ def basic_setup(mock_session):
 # =====================================================================
 
 @pytest.mark.asyncio
-@patch('app.services.helpers.play.play_set_helpers.manager.broadcast')
+@patch('app.services.helpers.play.play_orchestrator.manager.broadcast')
 async def test_orchestrate_play_set_creates_new_set(mock_broadcast, basic_setup):
     """orchestrate_play_set debe crear un nuevo set y hacer broadcast."""
     # Arrange
@@ -133,7 +36,9 @@ async def test_orchestrate_play_set_creates_new_set(mock_broadcast, basic_setup)
     request = PlaySetRequest(
         game_id="game-123",
         player_id=1,
-        card_ids=["Miss Marple", "Miss Marple", "Miss Marple"]  # 3 cartas mínimo
+        card_ids=["Miss Marple", "Miss Marple", "Miss Marple"],  # 3 cartas mínimo
+        effect_target_player_id=2,  # Efecto de detective requiere target
+        effect_secret_index=0  # Índice del secreto a revelar
     )
     
     initial_played_sets = len(setup["game"].played_sets)
@@ -152,19 +57,24 @@ async def test_orchestrate_play_set_creates_new_set(mock_broadcast, basic_setup)
     assert call_args[0] == "game-123"
     assert call_args[1]["event"] == "set_played"
     assert call_args[1]["action"] == "new_set"
+    # Debe incluir el efecto de detective
+    assert "detective_effect" in call_args[1]
 
 
 @pytest.mark.asyncio
-@patch('app.services.helpers.play.play_set_helpers.manager.broadcast')
+@patch('app.services.helpers.play.play_orchestrator.manager.broadcast')
 async def test_orchestrate_play_set_with_joker(mock_broadcast, basic_setup):
     """orchestrate_play_set debe aceptar comodines en sets nuevos."""
     # Arrange
     setup = basic_setup
     setup["hand"].cards = ["Hercule Poirot", "Hercule Poirot", "Harley Quin Wildcard", "Card4"]
+    
     request = PlaySetRequest(
         game_id="game-123",
         player_id=1,
-        card_ids=["Hercule Poirot", "Hercule Poirot", "Harley Quin Wildcard"]  # 3 cartas
+        card_ids=["Hercule Poirot", "Hercule Poirot", "Harley Quin Wildcard"],  # 3 cartas
+        effect_target_player_id=2,  # Efecto de detective requiere target
+        effect_secret_index=0  # Índice del secreto a revelar
     )
     
     # Act
@@ -200,7 +110,7 @@ async def test_orchestrate_play_set_fails_with_only_jokers(basic_setup):
 # =====================================================================
 
 @pytest.mark.asyncio
-@patch('app.services.helpers.play.play_set_helpers.manager.broadcast')
+@patch('app.services.helpers.play.play_orchestrator.manager.broadcast')
 async def test_orchestrate_play_set_adds_to_existing_set(mock_broadcast, basic_setup):
     """orchestrate_play_set debe agregar carta a un set existente."""
     # Arrange
@@ -299,3 +209,212 @@ async def test_orchestrate_play_set_fails_if_not_players_turn(mock_session):
         await orchestrate_play_set(mock_session, request)
     
     assert "turno" in str(exc.value).lower()
+
+
+# =====================================================================
+# TESTS - EFECTOS ESPECIALES (HARLEY QUIN, TOMMY+TUPPENCE)
+# =====================================================================
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.play.play_orchestrator.manager.broadcast')
+async def test_orchestrate_play_set_harley_quin_bonus_with_satterthwaite(mock_broadcast, basic_setup):
+    """orchestrate_play_set debe aplicar bonus de Harley Quin cuando Mr Satterthwaite está en sets existentes."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Mr Satterthwaite", "Mr Satterthwaite", "Mr Satterthwaite", "Card4"]
+    
+    # Setup: ya existe un set con Harley Quin
+    setup["game"].played_sets = [{
+        "player_id": 1,
+        "player_name": "Alice",
+        "type": "Miss Marple",
+        "cards": ["Miss Marple", "Miss Marple", "Harley Quin Wildcard"]
+    }]
+    
+    # Revelar un secreto del jugador 2 para que Satterthwaite lo agregue a sus propios secretos
+    setup["game"].revealed_secrets = {"2": [0]}
+    
+    request = PlaySetRequest(
+        game_id="game-123",
+        player_id=1,
+        card_ids=["Mr Satterthwaite", "Mr Satterthwaite", "Mr Satterthwaite"],
+        effect_target_player_id=2,
+        effect_secret_index=0
+    )
+    
+    # Act
+    response = await orchestrate_play_set(setup["session"], request)
+    
+    # Assert
+    assert response.success is True
+    # Verificar broadcast con harley_quin_bonus
+    call_args = mock_broadcast.call_args[0]
+    broadcast_data = call_args[1]
+    assert "detective_effect" in broadcast_data
+    # El efecto de Satterthwaite debe indicar harley_quin_bonus = True
+    assert broadcast_data["detective_effect"].get("harley_quin_bonus") is True
+
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.play.play_orchestrator.manager.broadcast')
+async def test_orchestrate_play_set_tommy_beresford_not_cancelable_with_tuppence(mock_broadcast, basic_setup):
+    """orchestrate_play_set: Tommy Beresford no es cancelable cuando Tuppence ya está jugada."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Tommy Beresford", "Tommy Beresford", "Tommy Beresford", "Card4"]
+    
+    # Setup: Tuppence ya está en los sets jugados
+    setup["game"].played_sets = [{
+        "player_id": 1,
+        "player_name": "Alice",
+        "type": "Tuppence Beresford",
+        "cards": ["Tuppence Beresford", "Tuppence Beresford"]
+    }]
+    
+    request = PlaySetRequest(
+        game_id="game-123",
+        player_id=1,
+        card_ids=["Tommy Beresford", "Tommy Beresford", "Tommy Beresford"],
+        effect_target_player_id=2,
+        effect_secret_index=0
+    )
+    
+    # Act
+    response = await orchestrate_play_set(setup["session"], request)
+    
+    # Assert
+    assert response.success is True
+    # Verificar broadcast indica que NO es cancelable (está dentro de detective_effect)
+    call_args = mock_broadcast.call_args[0]
+    broadcast_data = call_args[1]
+    assert "detective_effect" in broadcast_data
+    assert broadcast_data["detective_effect"]["is_cancelable"] is False
+
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.play.play_orchestrator.manager.broadcast')
+async def test_orchestrate_play_set_tuppence_beresford_not_cancelable_with_tommy(mock_broadcast, basic_setup):
+    """orchestrate_play_set: Tuppence Beresford no es cancelable cuando Tommy ya está jugado."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Tuppence Beresford", "Tuppence Beresford", "Tuppence Beresford", "Card4"]
+    
+    # Setup: Tommy ya está en los sets jugados
+    setup["game"].played_sets = [{
+        "player_id": 1,
+        "player_name": "Alice",
+        "type": "Tommy Beresford",
+        "cards": ["Tommy Beresford", "Tommy Beresford"]
+    }]
+    
+    request = PlaySetRequest(
+        game_id="game-123",
+        player_id=1,
+        card_ids=["Tuppence Beresford", "Tuppence Beresford", "Tuppence Beresford"],
+        effect_target_player_id=2,
+        effect_secret_index=0
+    )
+    
+    # Act
+    response = await orchestrate_play_set(setup["session"], request)
+    
+    # Assert
+    assert response.success is True
+    # Verificar broadcast indica que NO es cancelable (está dentro de detective_effect)
+    call_args = mock_broadcast.call_args[0]
+    broadcast_data = call_args[1]
+    assert "detective_effect" in broadcast_data
+    assert broadcast_data["detective_effect"]["is_cancelable"] is False
+
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.play.play_orchestrator.manager.broadcast')
+async def test_orchestrate_play_set_tommy_is_cancelable_without_tuppence(mock_broadcast, basic_setup):
+    """orchestrate_play_set: Tommy Beresford SÍ es cancelable cuando Tuppence NO está jugada."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Tommy Beresford", "Tommy Beresford", "Tommy Beresford", "Card4"]
+    
+    # NO hay sets de Tuppence
+    setup["game"].played_sets = []
+    
+    request = PlaySetRequest(
+        game_id="game-123",
+        player_id=1,
+        card_ids=["Tommy Beresford", "Tommy Beresford", "Tommy Beresford"],
+        effect_target_player_id=2,
+        effect_secret_index=0
+    )
+    
+    # Act
+    response = await orchestrate_play_set(setup["session"], request)
+    
+    # Assert
+    assert response.success is True
+    # Verificar broadcast indica que SÍ es cancelable (está dentro de detective_effect)
+    call_args = mock_broadcast.call_args[0]
+    broadcast_data = call_args[1]
+    assert "detective_effect" in broadcast_data
+    assert broadcast_data["detective_effect"]["is_cancelable"] is True
+
+
+# =====================================================================
+# TESTS - ERROR HANDLING Y ROLLBACK
+# =====================================================================
+
+@pytest.mark.asyncio
+async def test_orchestrate_play_set_ariadne_requires_effect_params(basic_setup):
+    """orchestrate_play_set debe validar params requeridos para Ariadne Oliver al agregar a otro set."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Ariadne Oliver", "Card2", "Card3"]
+    setup["game"].played_sets = [{
+        "player_id": 2,  # Set de OTRO jugador
+        "player_name": "Bob",
+        "type": "Miss Marple",
+        "cards": ["Miss Marple", "Miss Marple"]
+    }]
+    
+    # Request SIN effect_target_player_id (requerido para Ariadne)
+    request = PlaySetRequest(
+        game_id="game-123",
+        player_id=1,
+        card_ids=["Ariadne Oliver"],
+        target_set_index=0
+        # Falta: effect_target_player_id y effect_secret_index
+    )
+    
+    # Act & Assert
+    with pytest.raises(GameError) as exc:
+        await orchestrate_play_set(setup["session"], request)
+    
+    assert "ariadne" in str(exc.value).lower() and "requiere" in str(exc.value).lower()
+
+
+@pytest.mark.asyncio
+@patch('app.services.helpers.play.play_orchestrator.manager.broadcast')
+async def test_orchestrate_play_set_broadcast_includes_detective_effect(mock_broadcast, basic_setup):
+    """orchestrate_play_set debe incluir detective_effect en el broadcast cuando hay efecto."""
+    # Arrange
+    setup = basic_setup
+    setup["hand"].cards = ["Hercule Poirot", "Hercule Poirot", "Hercule Poirot", "Card4"]
+    
+    request = PlaySetRequest(
+        game_id="game-123",
+        player_id=1,
+        card_ids=["Hercule Poirot", "Hercule Poirot", "Hercule Poirot"],
+        effect_target_player_id=2,
+        effect_secret_index=0
+    )
+    
+    # Act
+    response = await orchestrate_play_set(setup["session"], request)
+    
+    # Assert
+    assert response.success is True
+    mock_broadcast.assert_awaited_once()
+    call_args = mock_broadcast.call_args[0]
+    broadcast_data = call_args[1]
+    # Debe incluir detective_effect con la info del secreto revelado
+    assert "detective_effect" in broadcast_data
+    assert broadcast_data["detective_effect"] is not None

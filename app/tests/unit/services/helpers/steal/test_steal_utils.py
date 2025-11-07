@@ -1,7 +1,7 @@
 import pytest
 from types import SimpleNamespace
 
-from app.services.helpers.steal.steal_set_utils import transfer_set_ownership
+from app.services.helpers.steal import transfer_set_ownership
 
 
 def make_game_with_set():

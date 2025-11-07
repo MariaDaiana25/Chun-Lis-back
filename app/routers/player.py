@@ -45,7 +45,7 @@ async def list_players_by_game(game_id: str, session: AsyncSession = Depends(get
         # NUEVO: Obtener todos los secretos del jugador (en sus posiciones originales)
         all_secrets = game.secretos_por_jugador.get(player_key, []) if game and game.secretos_por_jugador else []
         
-        # NUEVO: Obtener �ndices de secretos revelados
+        # NUEVO: Obtener índices de secretos revelados
         revealed_indexes = player.revealed_secret_indexes.get(player_key, []) if hasattr(player, 'revealed_secret_indexes') and player.revealed_secret_indexes else []
         
         # Construir array de secretos manteniendo las posiciones originales
