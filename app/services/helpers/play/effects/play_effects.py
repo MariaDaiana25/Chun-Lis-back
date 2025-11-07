@@ -8,6 +8,11 @@ from app.services.exceptions import GameError
 from app.utils.sqlalchemy_safe import safe_flag_modified
 from app.utils.set_utils import create_set_entry, classify_cards, check_requirements, JOKER
 from app.services.helpers.play.effects.detective_effects import effect_ariadne_oliver
+from app.services.game_service import take_card_from_draft_logic
+from app.services.card_service import draw_from_deck
+from app.schemas.card_schema import DrawFromDeckRequest
+from app.schemas.schemas import TakeDraftCardRequest
+from app.models.player_model import Player
 
 from ..play_utils import set_cartas_por_levantar, add_table_card, add_cards_to_own_set
 
@@ -15,13 +20,6 @@ from ..play_utils import set_cartas_por_levantar, add_table_card, add_cards_to_o
 def apply_new_set(game, hand, player, card_ids, first_type):
     """
     Aplica un nuevo set a la mesa.
-    
-    Args:
-        game: Instancia del juego
-        hand: Mano del jugador
-        player: Jugador que juega el set
-        card_ids: IDs de las cartas del set
-        first_type: Tipo de detective del set
     
     Returns:
         dict con la información del set creado
@@ -62,16 +60,7 @@ def apply_new_set(game, hand, player, card_ids, first_type):
 def process_new_set(game, hand, player, request, first_type):
     """
     Procesa la creación de un nuevo set: valida requisitos, aplica set y repone mano.
-    
-    Args:
-        game: Instancia del juego
-        hand: Mano del jugador
-        player: Jugador que juega el set
-        request: PlaySetRequest
-        first_type: Tipo de detective del set
-    
-    Raises:
-        GameError: Si las cartas no cumplen los requisitos
+
     """
     # Validar que las cartas cumplen los requisitos del set
     try:
@@ -95,21 +84,6 @@ async def process_existing_set(game, hand, player, request, non_jokers, jokers, 
     """
     Procesa la adición a un set existente (propio o de otro jugador - Ariadne).
     
-    Args:
-        game: Instancia del juego
-        hand: Mano del jugador
-        player: Jugador que añade cartas
-        request: PlaySetRequest
-        non_jokers: Lista de cartas no-joker
-        jokers: Lista de jokers
-        target_idx: Índice del set objetivo
-        session: AsyncSession
-    
-    Returns:
-        dict con información para el broadcast (action, cards, target_set_index, set_type)
-    
-    Raises:
-        GameError: Si la operación no es válida
     """
     # Validar que existen sets
     if not hasattr(game, 'played_sets') or not game.played_sets:
@@ -215,6 +189,11 @@ async def _add_ariadne_to_other_set(game, hand, player, request, target_set, tar
     target_player_id = target_set.get('player_id')
     if target_player_id is None:
         raise GameError("El set objetivo no tiene un dueño válido", code=400)
+    
+    # Cargar el target_player para el efecto
+    target_player = await session.get(Player, target_player_id)
+    if not target_player:
+        raise GameError(f"Jugador objetivo {target_player_id} no encontrado", code=404)
 
     # Aplicar efecto de Ariadne (añade carta Y revela secreto)
     effect_result = effect_ariadne_oliver(
@@ -222,9 +201,12 @@ async def _add_ariadne_to_other_set(game, hand, player, request, target_set, tar
         hand, 
         target_set, 
         player,
-        target_player_id,
+        target_player,
         request.effect_secret_index
     )
+    
+    # Marcar target_player como modificado
+    safe_flag_modified(target_player, "revealed_secret_indexes")
     
     # Reponer mano si es necesario
     needed = 6 - len(hand.cards)
@@ -255,21 +237,9 @@ async def _replenish_hand_async(game_id, player_id, session, needed, preferred_s
     """
     Orquesta el flujo de reponer la mano usando los servicios existentes.
     
-    Args:
-        game_id: ID del juego
-        player_id: ID del jugador
-        session: AsyncSession
-        needed: Cantidad de cartas necesarias
-        preferred_source: Fuente preferida ('deck', 'draft', o lista)
-        draft_indexes: Índices del draft (int o lista)
-    
     Returns:
         Lista de cartas robadas
     """
-    from app.services.game_service import take_card_from_draft_logic
-    from app.services.card_service import draw_from_deck
-    from app.schemas.card_schema import DrawFromDeckRequest
-    from app.schemas.schemas import TakeDraftCardRequest
     
     drawn = []
     draft_idx_list = []

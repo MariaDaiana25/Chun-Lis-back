@@ -4,26 +4,27 @@ Cada carta tiene su efecto único relacionado con revelar/ocultar secretos.
 """
 from app.services.exceptions import GameError
 from app.utils.sqlalchemy_safe import safe_flag_modified
+from datetime import datetime
 
 
-def effect_hercule_poirot(game, player_id, target_player_id, secret_index):
+def effect_hercule_poirot(game, player_id, target_player, secret_index):
     """
     Hercule Poirot: Elige un jugador que debe revelar un secreto de TU elección.
     
     Args:
         game: Instancia del juego
         player_id: ID del jugador que juega Poirot
-        target_player_id: ID del jugador objetivo
+        target_player: Objeto Player objetivo
         secret_index: Índice del secreto a revelar (elegido por quien juega)
     
     Returns:
         dict con el secreto revelado
     """
-    target_key = str(target_player_id)
+    target_key = str(target_player.id)
     
     # Validar que el jugador tiene secretos
     if not hasattr(game, 'secretos_por_jugador') or target_key not in game.secretos_por_jugador:
-        raise GameError(f"El jugador {target_player_id} no tiene secretos", code=400)
+        raise GameError(f"El jugador {target_player.id} no tiene secretos", code=400)
     
     secrets = game.secretos_por_jugador[target_key]
     
@@ -31,38 +32,38 @@ def effect_hercule_poirot(game, player_id, target_player_id, secret_index):
     if secret_index < 0 or secret_index >= len(secrets):
         raise GameError(f"Índice de secreto inválido: {secret_index}", code=400)
     
-    # Revelar el secreto
-    if not hasattr(game, 'revealed_secrets') or game.revealed_secrets is None:
-        game.revealed_secrets = {}
+    # Revelar el secreto en el player
+    if not hasattr(target_player, 'revealed_secret_indexes') or target_player.revealed_secret_indexes is None:
+        target_player.revealed_secret_indexes = {}
     
-    if target_key not in game.revealed_secrets:
-        game.revealed_secrets[target_key] = []
+    if target_key not in target_player.revealed_secret_indexes:
+        target_player.revealed_secret_indexes[target_key] = []
     
-    if secret_index not in game.revealed_secrets[target_key]:
-        game.revealed_secrets[target_key].append(secret_index)
+    if secret_index not in target_player.revealed_secret_indexes[target_key]:
+        target_player.revealed_secret_indexes[target_key].append(secret_index)
     
-    safe_flag_modified(game, "revealed_secrets")
+    safe_flag_modified(target_player, "revealed_secret_indexes")
     
     return {
         "effect": "hercule_poirot",
-        "target_player_id": target_player_id,
+        "target_player_id": target_player.id,
         "secret_revealed": secrets[secret_index],
         "secret_index": secret_index
     }
 
 
-def effect_miss_marple(game, player_id, target_player_id, secret_index):
+def effect_miss_marple(game, player_id, target_player, secret_index):
     """
     Miss Marple: Elige un jugador que debe revelar un secreto de TU elección.
     
     (Mismo efecto que Hercule Poirot)
     """
-    result = effect_hercule_poirot(game, player_id, target_player_id, secret_index)
+    result = effect_hercule_poirot(game, player_id, target_player, secret_index)
     result["effect"] = "miss_marple"
     return result
 
 
-def effect_mr_satterthwaite(game, player_id, target_player_id, secret_index, has_harley_quin=False):
+def effect_mr_satterthwaite(game, player_id, target_player, secret_index, has_harley_quin=False):
     """
     Mr Satterthwaite: Elige un jugador que debe revelar un secreto de SU elección.
     Si se jugó con Harley Quin Wildcard, añades el secreto revelado boca abajo a tus secretos.
@@ -70,19 +71,19 @@ def effect_mr_satterthwaite(game, player_id, target_player_id, secret_index, has
     Args:
         game: Instancia del juego
         player_id: ID del jugador que juega Satterthwaite
-        target_player_id: ID del jugador objetivo
+        target_player: Objeto Player objetivo
         secret_index: Índice del secreto (elegido por el jugador objetivo)
         has_harley_quin: Si el set incluye Harley Quin Wildcard
     
     Returns:
         dict con el secreto revelado y si se añadió al jugador
     """
-    target_key = str(target_player_id)
+    target_key = str(target_player.id)
     player_key = str(player_id)
     
     # Validar que el jugador tiene secretos
     if not hasattr(game, 'secretos_por_jugador') or target_key not in game.secretos_por_jugador:
-        raise GameError(f"El jugador {target_player_id} no tiene secretos", code=400)
+        raise GameError(f"El jugador {target_player.id} no tiene secretos", code=400)
     
     secrets = game.secretos_por_jugador[target_key]
     
@@ -90,21 +91,21 @@ def effect_mr_satterthwaite(game, player_id, target_player_id, secret_index, has
     if secret_index < 0 or secret_index >= len(secrets):
         raise GameError(f"Índice de secreto inválido: {secret_index}", code=400)
     
-    # Revelar el secreto
-    if not hasattr(game, 'revealed_secrets') or game.revealed_secrets is None:
-        game.revealed_secrets = {}
+    # Revelar el secreto en el player
+    if not hasattr(target_player, 'revealed_secret_indexes') or target_player.revealed_secret_indexes is None:
+        target_player.revealed_secret_indexes = {}
     
-    if target_key not in game.revealed_secrets:
-        game.revealed_secrets[target_key] = []
+    if target_key not in target_player.revealed_secret_indexes:
+        target_player.revealed_secret_indexes[target_key] = []
     
-    if secret_index not in game.revealed_secrets[target_key]:
-        game.revealed_secrets[target_key].append(secret_index)
+    if secret_index not in target_player.revealed_secret_indexes[target_key]:
+        target_player.revealed_secret_indexes[target_key].append(secret_index)
     
-    safe_flag_modified(game, "revealed_secrets")
+    safe_flag_modified(target_player, "revealed_secret_indexes")
     
     result = {
         "effect": "mr_satterthwaite",
-        "target_player_id": target_player_id,
+        "target_player_id": target_player.id,
         "secret_revealed": secrets[secret_index],
         "secret_index": secret_index,
         "harley_quin_bonus": False
@@ -122,7 +123,7 @@ def effect_mr_satterthwaite(game, player_id, target_player_id, secret_index, has
     return result
 
 
-def effect_parker_pyne(game, player_id, target_player_id, secret_index):
+def effect_parker_pyne(game, player_id, target_player, secret_index):
     """
     Parker Pyne: En lugar de revelar un secreto, voltea un secreto revelado boca abajo.
     Esto puede remover la desgracia social.
@@ -130,49 +131,49 @@ def effect_parker_pyne(game, player_id, target_player_id, secret_index):
     Args:
         game: Instancia del juego
         player_id: ID del jugador que juega Parker Pyne
-        target_player_id: ID del jugador objetivo
+        target_player: Objeto Player objetivo
         secret_index: Índice del secreto a ocultar
     
     Returns:
         dict con el secreto ocultado
     """
-    target_key = str(target_player_id)
+    target_key = str(target_player.id)
     
     # Validar que hay secretos revelados
-    if not hasattr(game, 'revealed_secrets') or target_key not in game.revealed_secrets:
-        raise GameError(f"El jugador {target_player_id} no tiene secretos revelados", code=400)
+    if not hasattr(target_player, 'revealed_secret_indexes') or target_key not in target_player.revealed_secret_indexes:
+        raise GameError(f"El jugador {target_player.id} no tiene secretos revelados", code=400)
     
     # Validar que el secreto está revelado
-    if secret_index not in game.revealed_secrets[target_key]:
+    if secret_index not in target_player.revealed_secret_indexes[target_key]:
         raise GameError(f"El secreto {secret_index} no está revelado", code=400)
     
     # Ocultar el secreto
-    game.revealed_secrets[target_key].remove(secret_index)
-    safe_flag_modified(game, "revealed_secrets")
+    target_player.revealed_secret_indexes[target_key].remove(secret_index)
+    safe_flag_modified(target_player, "revealed_secret_indexes")
     
     # Si ya no tiene secretos revelados, remover desgracia social
     # (esto se manejará en el orchestrator)
     
     return {
         "effect": "parker_pyne",
-        "target_player_id": target_player_id,
+        "target_player_id": target_player.id,
         "secret_hidden": secret_index,
-        "can_remove_disgrace": len(game.revealed_secrets[target_key]) == 0
+        "can_remove_disgrace": len(target_player.revealed_secret_indexes[target_key]) == 0
     }
 
 
-def effect_bundle_brent(game, player_id, target_player_id, secret_index):
+def effect_bundle_brent(game, player_id, target_player, secret_index):
     """
     Lady Eileen "Bundle" Brent: Elige un jugador que debe revelar un secreto de su elección.
     Si se cancela con "Not so fast...", el set se devuelve a la mano.
     
     Nota: La mecánica de "Not so fast" se maneja en el orchestrator.
     """
-    target_key = str(target_player_id)
+    target_key = str(target_player.id)
     
     # Validar que el jugador tiene secretos
     if not hasattr(game, 'secretos_por_jugador') or target_key not in game.secretos_por_jugador:
-        raise GameError(f"El jugador {target_player_id} no tiene secretos", code=400)
+        raise GameError(f"El jugador {target_player.id} no tiene secretos", code=400)
     
     secrets = game.secretos_por_jugador[target_key]
     
@@ -180,37 +181,37 @@ def effect_bundle_brent(game, player_id, target_player_id, secret_index):
     if secret_index < 0 or secret_index >= len(secrets):
         raise GameError(f"Índice de secreto inválido: {secret_index}", code=400)
     
-    # Revelar el secreto
-    if not hasattr(game, 'revealed_secrets') or game.revealed_secrets is None:
-        game.revealed_secrets = {}
+    # Revelar el secreto en el player
+    if not hasattr(target_player, 'revealed_secret_indexes') or target_player.revealed_secret_indexes is None:
+        target_player.revealed_secret_indexes = {}
     
-    if target_key not in game.revealed_secrets:
-        game.revealed_secrets[target_key] = []
+    if target_key not in target_player.revealed_secret_indexes:
+        target_player.revealed_secret_indexes[target_key] = []
     
-    if secret_index not in game.revealed_secrets[target_key]:
-        game.revealed_secrets[target_key].append(secret_index)
+    if secret_index not in target_player.revealed_secret_indexes[target_key]:
+        target_player.revealed_secret_indexes[target_key].append(secret_index)
     
-    safe_flag_modified(game, "revealed_secrets")
+    safe_flag_modified(target_player, "revealed_secret_indexes")
     
     return {
         "effect": "bundle_brent",
-        "target_player_id": target_player_id,
+        "target_player_id": target_player.id,
         "secret_revealed": secrets[secret_index],
         "secret_index": secret_index,
         "can_be_cancelled": True
     }
 
 
-def effect_tommy_beresford(game, player_id, target_player_id, secret_index, has_tuppence=False):
+def effect_tommy_beresford(game, player_id, target_player, secret_index, has_tuppence=False):
     """
     Tommy Beresford: Elige un jugador que debe revelar un secreto de su elección.
     Si Tommy y Tuppence están en el mismo set, no se puede cancelar con "Not so fast...".
     """
-    target_key = str(target_player_id)
+    target_key = str(target_player.id)
     
     # Validar que el jugador tiene secretos
     if not hasattr(game, 'secretos_por_jugador') or target_key not in game.secretos_por_jugador:
-        raise GameError(f"El jugador {target_player_id} no tiene secretos", code=400)
+        raise GameError(f"El jugador {target_player.id} no tiene secretos", code=400)
     
     secrets = game.secretos_por_jugador[target_key]
     
@@ -218,38 +219,38 @@ def effect_tommy_beresford(game, player_id, target_player_id, secret_index, has_
     if secret_index < 0 or secret_index >= len(secrets):
         raise GameError(f"Índice de secreto inválido: {secret_index}", code=400)
     
-    # Revelar el secreto
-    if not hasattr(game, 'revealed_secrets') or game.revealed_secrets is None:
-        game.revealed_secrets = {}
+    # Revelar el secreto en el player
+    if not hasattr(target_player, 'revealed_secret_indexes') or target_player.revealed_secret_indexes is None:
+        target_player.revealed_secret_indexes = {}
     
-    if target_key not in game.revealed_secrets:
-        game.revealed_secrets[target_key] = []
+    if target_key not in target_player.revealed_secret_indexes:
+        target_player.revealed_secret_indexes[target_key] = []
     
-    if secret_index not in game.revealed_secrets[target_key]:
-        game.revealed_secrets[target_key].append(secret_index)
+    if secret_index not in target_player.revealed_secret_indexes[target_key]:
+        target_player.revealed_secret_indexes[target_key].append(secret_index)
     
-    safe_flag_modified(game, "revealed_secrets")
+    safe_flag_modified(target_player, "revealed_secret_indexes")
     
     return {
         "effect": "tommy_beresford",
-        "target_player_id": target_player_id,
+        "target_player_id": target_player.id,
         "secret_revealed": secrets[secret_index],
         "secret_index": secret_index,
         "cannot_be_cancelled": has_tuppence
     }
 
 
-def effect_tuppence_beresford(game, player_id, target_player_id, secret_index, has_tommy=False):
+def effect_tuppence_beresford(game, player_id, target_player, secret_index, has_tommy=False):
     """
     Tuppence Beresford: Elige un jugador que debe revelar un secreto de su elección.
     Si Tuppence y Tommy están en el mismo set, no se puede cancelar con "Not so fast...".
     """
-    result = effect_tommy_beresford(game, player_id, target_player_id, secret_index, has_tommy)
+    result = effect_tommy_beresford(game, player_id, target_player, secret_index, has_tommy)
     result["effect"] = "tuppence_beresford"
     return result
 
 
-def effect_ariadne_oliver(game, hand, target_set, player, target_player_id, secret_index):
+def effect_ariadne_oliver(game, hand, target_set, player, target_player, secret_index):
     """
     Ariadne Oliver: Añade a un set existente de otro jugador.
     El dueño del set debe revelar un secreto de su elección.
@@ -259,10 +260,9 @@ def effect_ariadne_oliver(game, hand, target_set, player, target_player_id, secr
         hand: Mano del jugador
         target_set: Set objetivo
         player: Jugador que juega Ariadne
-        target_player_id: ID del dueño del set
+        target_player: Objeto Player dueño del set
         secret_index: Índice del secreto a revelar
     """
-    from datetime import datetime
     
     ARIADNE = "Ariadne Oliver"
     
@@ -279,31 +279,31 @@ def effect_ariadne_oliver(game, hand, target_set, player, target_player_id, secr
     safe_flag_modified(game, "played_sets")
     
     # Revelar secreto del dueño del set
-    target_key = str(target_player_id)
+    target_key = str(target_player.id)
     
     if not hasattr(game, 'secretos_por_jugador') or target_key not in game.secretos_por_jugador:
-        raise GameError(f"El jugador {target_player_id} no tiene secretos", code=400)
+        raise GameError(f"El jugador {target_player.id} no tiene secretos", code=400)
     
     secrets = game.secretos_por_jugador[target_key]
     
     if secret_index < 0 or secret_index >= len(secrets):
         raise GameError(f"Índice de secreto inválido: {secret_index}", code=400)
     
-    # Revelar el secreto
-    if not hasattr(game, 'revealed_secrets') or game.revealed_secrets is None:
-        game.revealed_secrets = {}
+    # Revelar el secreto en el player
+    if not hasattr(target_player, 'revealed_secret_indexes') or target_player.revealed_secret_indexes is None:
+        target_player.revealed_secret_indexes = {}
     
-    if target_key not in game.revealed_secrets:
-        game.revealed_secrets[target_key] = []
+    if target_key not in target_player.revealed_secret_indexes:
+        target_player.revealed_secret_indexes[target_key] = []
     
-    if secret_index not in game.revealed_secrets[target_key]:
-        game.revealed_secrets[target_key].append(secret_index)
+    if secret_index not in target_player.revealed_secret_indexes[target_key]:
+        target_player.revealed_secret_indexes[target_key].append(secret_index)
     
-    safe_flag_modified(game, "revealed_secrets")
+    safe_flag_modified(target_player, "revealed_secret_indexes")
     
     return {
         "effect": "ariadne_oliver",
-        "target_player_id": target_player_id,
+        "target_player_id": target_player.id,
         "secret_revealed": secrets[secret_index],
         "secret_index": secret_index,
         "ariadne_added_to_set": True

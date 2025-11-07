@@ -4,7 +4,7 @@ from app.utils.sqlalchemy_safe import safe_flag_modified
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from app.schemas.schemas import PlaySetRequest
 from app.services.game_service import play_set_logic
 from app.services.exceptions import GameError
@@ -266,6 +266,8 @@ async def test_play_set_logic_add_ariadne_to_other_player_set(game_and_hand):
     player.id = 2
     player.name = "Player2"
     player.game_id = game.id
+    player.secrets = ["SecretA", "SecretB", "SecretC"]
+    player.revealed_secrets = []
     hand.player_id = player.id
     hand.cards = ["Ariadne Oliver", "Card1", "Card2", "Card3", "Card4", "Card5"]
 
@@ -278,10 +280,25 @@ async def test_play_set_logic_add_ariadne_to_other_player_set(game_and_hand):
     }]
     game.turn_order = [player.name, other_player.name]
     game.current_turn_index = 0
-    game.secretos_por_jugador = {str(other_player.id): ["Secret1", "Secret2", "Secret3"]}
-    game.revealed_secrets = {}
 
-    session.get = AsyncMock(return_value=player)
+    # Inicializar secretos_por_jugador y revealed_secrets para ambos jugadores
+    game.secretos_por_jugador = {
+        str(other_player.id): other_player.secrets,
+        str(player.id): player.secrets,
+    }
+    game.revealed_secrets = {
+        str(other_player.id): [],
+        str(player.id): [],
+    }
+
+    # Mock de session.get para devolver el jugador correcto según el id
+    async def session_get_side_effect(model, id):
+        if id == player.id:
+            return player
+        elif id == other_player.id:
+            return other_player
+        return None
+    session.get = AsyncMock(side_effect=session_get_side_effect)
 
     request = PlaySetRequest(
         game_id=game.id,
@@ -292,7 +309,6 @@ async def test_play_set_logic_add_ariadne_to_other_player_set(game_and_hand):
         effect_secret_index=0,
     )
 
-    from unittest.mock import patch
     with patch("app.utils.websockets_manager.manager.broadcast"):
         response = await play_set_logic(request, session)
 

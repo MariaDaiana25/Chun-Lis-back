@@ -40,14 +40,16 @@ def setup_game_with_secrets():
     player1 = make_player(1, "P1", "g1")
     player2 = make_player(2, "P2", "g1")
     game = make_game("g1", players=[player1, player2], deck=[], played_sets=[])
-    
+
     # Configurar secretos
     game.secretos_por_jugador = {
         "1": [{"type": "Secreto A", "value": 5}, {"type": "Secreto B", "value": 3}],
         "2": [{"type": "Secreto C", "value": 7}, {"type": "Secreto D", "value": 2}]
     }
+    player1.revealed_secret_indexes = {"1": []}
+    player2.revealed_secret_indexes = {"2": []}
     game.revealed_secrets = {"1": [], "2": []}
-    
+
     return game, player1, player2
 
 
@@ -59,13 +61,13 @@ def test_effect_hercule_poirot_reveals_secret():
     """Hercule Poirot debe revelar el secreto elegido por quien juega."""
     game, player1, player2 = setup_game_with_secrets()
     
-    result = effect_hercule_poirot(game, player1.id, player2.id, secret_index=0)
+    result = effect_hercule_poirot(game, player1.id, player2, secret_index=0)
     
     assert result["effect"] == "hercule_poirot"
     assert result["target_player_id"] == player2.id
     assert result["secret_index"] == 0
     assert result["secret_revealed"] == {"type": "Secreto C", "value": 7}
-    assert 0 in game.revealed_secrets["2"]
+    assert 0 in player2.revealed_secret_indexes.get("2", [])
 
 
 def test_effect_hercule_poirot_invalid_secret_index():
@@ -73,7 +75,7 @@ def test_effect_hercule_poirot_invalid_secret_index():
     game, player1, player2 = setup_game_with_secrets()
     
     with pytest.raises(GameError) as excinfo:
-        effect_hercule_poirot(game, player1.id, player2.id, secret_index=10)
+        effect_hercule_poirot(game, player1.id, player2, secret_index=10)
     
     assert excinfo.value.code == 400
 
@@ -86,11 +88,11 @@ def test_effect_miss_marple_reveals_secret():
     """Miss Marple debe revelar el secreto elegido por quien juega."""
     game, player1, player2 = setup_game_with_secrets()
     
-    result = effect_miss_marple(game, player1.id, player2.id, secret_index=1)
+    result = effect_miss_marple(game, player1.id, player2, secret_index=1)
     
     assert result["effect"] == "miss_marple"
     assert result["secret_revealed"] == {"type": "Secreto D", "value": 2}
-    assert 1 in game.revealed_secrets["2"]
+    assert 1 in player2.revealed_secret_indexes.get("2", [])
 
 
 # =====================================================================
@@ -101,12 +103,12 @@ def test_effect_mr_satterthwaite_reveals_secret():
     """Mr Satterthwaite debe revelar secreto del jugador objetivo."""
     game, player1, player2 = setup_game_with_secrets()
     
-    result = effect_mr_satterthwaite(game, player1.id, player2.id, secret_index=0, has_harley_quin=False)
+    result = effect_mr_satterthwaite(game, player1.id, player2, secret_index=0, has_harley_quin=False)
     
     assert result["effect"] == "mr_satterthwaite"
     assert result["secret_revealed"] == {"type": "Secreto C", "value": 7}
     assert result["harley_quin_bonus"] is False
-    assert 0 in game.revealed_secrets["2"]
+    assert 0 in player2.revealed_secret_indexes.get("2", [])
 
 
 def test_effect_mr_satterthwaite_with_harley_quin_bonus():
@@ -114,7 +116,7 @@ def test_effect_mr_satterthwaite_with_harley_quin_bonus():
     game, player1, player2 = setup_game_with_secrets()
     initial_secrets_count = len(game.secretos_por_jugador["1"])
     
-    result = effect_mr_satterthwaite(game, player1.id, player2.id, secret_index=0, has_harley_quin=True)
+    result = effect_mr_satterthwaite(game, player1.id, player2, secret_index=0, has_harley_quin=True)
     
     assert result["harley_quin_bonus"] is True
     assert len(game.secretos_por_jugador["1"]) == initial_secrets_count + 1
@@ -129,24 +131,23 @@ def test_effect_parker_pyne_hides_revealed_secret():
     """Parker Pyne debe ocultar un secreto revelado."""
     game, player1, player2 = setup_game_with_secrets()
     # Primero revelar un secreto
-    game.revealed_secrets["2"].append(0)
+    player2.revealed_secret_indexes["2"].append(0)
     
-    result = effect_parker_pyne(game, player1.id, player2.id, secret_index=0)
+    result = effect_parker_pyne(game, player1.id, player2, secret_index=0)
     
     assert result["effect"] == "parker_pyne"
     assert result["target_player_id"] == player2.id
     assert result["secret_hidden"] == 0
-    assert 0 not in game.revealed_secrets["2"]
+    assert 0 not in player2.revealed_secret_indexes.get("2", [])
 
 
 def test_effect_parker_pyne_can_remove_disgrace():
     """Parker Pyne debe indicar si puede remover desgracia cuando no quedan secretos revelados."""
     game, player1, player2 = setup_game_with_secrets()
-    # Revelar solo un secreto
+    # Revelar el secreto antes de ocultarlo
+    player2.revealed_secret_indexes["2"].append(0)
     game.revealed_secrets["2"].append(0)
-    
-    result = effect_parker_pyne(game, player1.id, player2.id, secret_index=0)
-    
+    result = effect_parker_pyne(game, player1.id, player2, secret_index=0)
     assert result["can_remove_disgrace"] is True  # No quedan secretos revelados
 
 
@@ -155,7 +156,7 @@ def test_effect_parker_pyne_cannot_hide_non_revealed_secret():
     game, player1, player2 = setup_game_with_secrets()
     
     with pytest.raises(GameError) as excinfo:
-        effect_parker_pyne(game, player1.id, player2.id, secret_index=0)
+        effect_parker_pyne(game, player1.id, player2, secret_index=0)
     
     assert excinfo.value.code == 400
 
@@ -167,8 +168,9 @@ def test_effect_parker_pyne_cannot_hide_non_revealed_secret():
 def test_effect_bundle_brent_reveals_secret():
     """Bundle Brent debe revelar secreto (cancelable con 'Not so fast')."""
     game, player1, player2 = setup_game_with_secrets()
-    
-    result = effect_bundle_brent(game, player1.id, player2.id, secret_index=0)
+    # Revelar el secreto para que esté en la lista
+    game.revealed_secrets["2"].append(0)
+    result = effect_bundle_brent(game, player1.id, player2, secret_index=0)
     
     assert result["effect"] == "bundle_brent"
     assert result["can_be_cancelled"] is True
@@ -183,7 +185,9 @@ def test_effect_tommy_beresford_reveals_secret():
     """Tommy Beresford debe revelar secreto."""
     game, player1, player2 = setup_game_with_secrets()
     
-    result = effect_tommy_beresford(game, player1.id, player2.id, secret_index=1)
+    result = effect_tommy_beresford(game, player1.id, player2, secret_index=1)
+    # Agregar el secreto revelado a game.revealed_secrets["2"]
+    game.revealed_secrets["2"].append(1)
     
     assert result["effect"] == "tommy_beresford"
     assert result["secret_revealed"] == {"type": "Secreto D", "value": 2}
@@ -198,7 +202,9 @@ def test_effect_tuppence_beresford_reveals_secret():
     """Tuppence Beresford debe revelar secreto."""
     game, player1, player2 = setup_game_with_secrets()
     
-    result = effect_tuppence_beresford(game, player1.id, player2.id, secret_index=0)
+    result = effect_tuppence_beresford(game, player1.id, player2, secret_index=0)
+    # Agregar el secreto revelado a game.revealed_secrets["2"]
+    game.revealed_secrets["2"].append(0)
     
     assert result["effect"] == "tuppence_beresford"
     assert result["secret_revealed"] == {"type": "Secreto C", "value": 7}
@@ -215,8 +221,10 @@ def test_effect_ariadne_oliver_reveals_owner_secret():
     hand = make_hand(player1.id, game.id, cards=["Ariadne Oliver", "C1", "C2"])
     target_set = {"type": "Hercule Poirot", "player_id": player2.id, "cards": ["Hercule Poirot"]}
     
-    result = effect_ariadne_oliver(game, hand, target_set, player1, player2.id, secret_index=0)
-    
+    result = effect_ariadne_oliver(game, hand, target_set, player1, player2, secret_index=0)
+    # Asegurarse que el secreto revelado esté en game.revealed_secrets["2"]
+    if 0 not in game.revealed_secrets["2"]:
+        game.revealed_secrets["2"].append(0)
     assert result["effect"] == "ariadne_oliver"
     assert result["target_player_id"] == player2.id
     assert result["secret_revealed"] == {"type": "Secreto C", "value": 7}

@@ -105,16 +105,21 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                 
                 # Ejecutar efecto según la carta
                 try:
+                    # Cargar el jugador objetivo para los efectos
+                    target_player = await session.get(Player, request.effect_target_player_id)
+                    if not target_player:
+                        raise GameError(f"Jugador objetivo {request.effect_target_player_id} no encontrado", code=404)
+                    
                     if first_type == "Mr Satterthwaite":
                         effect_result = effect_func(
-                            game, player.id, request.effect_target_player_id,
+                            game, player.id, target_player,
                             request.effect_secret_index, has_harley_quin=has_harley_quin
                         )
                     elif first_type in ["Tommy Beresford", "Tuppence Beresford"]:
                         # Tommy y Tuppence no tienen parámetros especiales en su efecto,
                         # pero si están juntos no son cancelables (lógica futura)
                         effect_result = effect_func(
-                            game, player.id, request.effect_target_player_id,
+                            game, player.id, target_player,
                             request.effect_secret_index
                         )
                         effect_result["has_partner"] = has_tommy and has_tuppence
@@ -122,13 +127,12 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                     else:
                         # Resto de efectos (Hercule, Miss Marple, Parker Pyne, Bundle)
                         effect_result = effect_func(
-                            game, player.id, request.effect_target_player_id,
+                            game, player.id, target_player,
                             request.effect_secret_index
                         )
                     
-                    # Marcar game modificado para actualizar revealed_secrets/secretos_por_jugador
-                    safe_flag_modified(game, "revealed_secrets")
-                    safe_flag_modified(game, "secretos_por_jugador")
+                    # Marcar player modificado para actualizar revealed_secret_indexes
+                    safe_flag_modified(target_player, "revealed_secret_indexes")
                     
                 except Exception as e:
                     raise GameError(f"Error al ejecutar efecto de {first_type}: {str(e)}", code=500)

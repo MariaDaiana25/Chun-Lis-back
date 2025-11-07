@@ -7,6 +7,7 @@ Testea las funciones de efectos de jugar sets:
 - process_existing_set()
 - _replenish_hand_async()
 """
+
 import pytest
 from unittest.mock import MagicMock
 
@@ -116,7 +117,15 @@ async def test_process_existing_set_add_ariadne_to_other():
         effect_secret_index=0  # Índice del secreto a revelar
     )
 
-    result = await process_existing_set(game, hand, player, request, non_jokers=["Ariadne Oliver"], jokers=[], target_idx=0, session=None)
+    # Crear el mock target_player y session
+    target_player = make_player(2, "P2", "g1")
+    target_player.revealed_secret_indexes = {"2": []}
+    class DummySession:
+        async def get(self, model, pk):
+            return target_player
+
+    session = DummySession()
+    result = await process_existing_set(game, hand, player, request, non_jokers=["Ariadne Oliver"], jokers=[], target_idx=0, session=session)
 
     assert result["action"] == "add_ariadne_to_other"
     assert result["cards"] == ["Ariadne Oliver"]
@@ -130,7 +139,7 @@ async def test_process_existing_set_add_ariadne_to_other():
     assert "detective_effect" in result
     assert result["detective_effect"]["effect"] == "ariadne_oliver"
     assert result["detective_effect"]["target_player_id"] == 2
-    assert 0 in game.revealed_secrets["2"]  # Secreto revelado
+    assert 0 in target_player.revealed_secret_indexes["2"]  # Secreto revelado
 
 
 @pytest.mark.asyncio
