@@ -1,11 +1,14 @@
 from fastapi import APIRouter, status, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from app.schemas.schemas import PlayerCreate, PlayerResponse, PlayerSchema
+from app.schemas.schemas import (PlayerCreate, PlayerResponse, PlayerSchema,
+                                ActiveGameRequest, ActiveGameInfo, ActiveGameResponse)
 from app.db.database import get_session, get_async_session
 from app.services.player_service import register_player
 from app.models.player_model import Player
 from typing import List
+from app.services.exceptions import GameError
+from app.services.player_service import list_active_games_logic
 
 router = APIRouter()
 
@@ -78,3 +81,13 @@ async def list_players_by_game(game_id: str, session: AsyncSession = Depends(get
         players_with_secrets.append(player_dict)
     
     return players_with_secrets
+
+
+@router.get("/{player_id}/games/active", status_code=status.HTTP_200_OK)
+async def list_active_games(player_id: int, session: AsyncSession = Depends(get_session)):
+
+    try:
+        request = ActiveGameRequest(player_id=player_id)
+        return await list_active_games_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
