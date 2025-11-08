@@ -17,11 +17,11 @@ def generar_mazo_inicial():
         ("Blackmailed", 1),
         ("Social Faux Pas", 3),
         ("Delay the murderer's escape!", 3),
-        ("Point your suspicions", 3),
+        ("Point your Suspicions", 3),
         ("Dead Card Folly", 3),
         ("Another Victim", 2),
         ("Look into the ashes", 3),
-        ("Card trade", 3),
+        ("Card Trade", 3),
         ("And then there was one more...", 2),
         ("Early train to Paddington", 2),
         ("Cards off the table", 1)
