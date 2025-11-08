@@ -18,7 +18,7 @@ def generar_mazo_inicial():
         ("Social Faux Pas", 3),
         ("Delay the murderer's escape!", 3),
         ("Point your suspicions", 3),
-        ("Dead card folly", 3),
+        ("Dead Card Folly", 3),
         ("Another Victim", 2),
         ("Look into the ashes", 3),
         ("Card trade", 3),

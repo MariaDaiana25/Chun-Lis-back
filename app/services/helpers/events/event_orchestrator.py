@@ -104,6 +104,7 @@ async def orchestrate_event(
     is_two_phase_card_phase1 = (
         (event_card_name == "Look into the ashes" and effect_result.get("phase") == "selection")
         or (event_card_name == "Delay the murderer's escape!" and effect_result.get("phase") == "selection")
+        or (event_card_name == "Dead Card Folly" and effect_result.get("phase") == "selecting_cards")
     )
     
     if not is_two_phase_card_phase1:
