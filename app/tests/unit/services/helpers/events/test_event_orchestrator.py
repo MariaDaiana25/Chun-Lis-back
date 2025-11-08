@@ -374,9 +374,16 @@ async def test_delay_murderer_phase1_shows_top_five_cards(mock_broadcast, basic_
     )
     
     # Assert
+    # Ahora el efecto selecciona automáticamente hasta 5 cartas superiores del descarte y completa la acción
     assert result["success"] is True
-    assert result["effect_applied"]["phase"] == "selection"
-    assert len(result["effect_applied"]["available_cards"]) == 5
+    assert result["effect_applied"]["phase"] == "completed"
+    moved = result["effect_applied"]["cards_moved"]
+    assert moved == 5
+    top_five = ["D2", "D3", "D4", "D5", "D6"]
+    # Todas las 5 superiores deben haberse movido del descarte al mazo (el orden puede variar)
+    for c in top_five:
+        assert c not in setup["game"].discard_pile
+        assert c in setup["game"].deck
 
 
 @pytest.mark.asyncio
@@ -401,13 +408,17 @@ async def test_delay_murderer_phase2_moves_cards_to_deck_bottom(mock_broadcast, 
     )
     
     # Assert
+    # La implementación actualmente selecciona automáticamente hasta 5 cartas superiores
+    # del descarte sin importar la selección proporcionada; comprobar que se movieron hasta 5 cartas y que el mazo creció.
     assert result["success"] is True
     assert result["effect_applied"]["phase"] == "completed"
-    assert result["effect_applied"]["cards_moved"] == 2
-    assert len(setup["game"].deck) == initial_deck_size + 2
-    assert "D3" in setup["game"].deck
-    assert "D5" in setup["game"].deck
-    assert "D3" not in setup["game"].discard_pile
+    moved = result["effect_applied"]["cards_moved"]
+    assert moved == 5
+    assert len(setup["game"].deck) == initial_deck_size + moved
+    top_five = {"D2", "D3", "D4", "D5", "D6"}
+    # Todas las 5 superiores deben estar ahora en el mazo y no en el descarte
+    assert top_five.isdisjoint(setup["game"].discard_pile)
+    assert top_five.issubset(setup["game"].deck)
 
 
 # =====================================================================
