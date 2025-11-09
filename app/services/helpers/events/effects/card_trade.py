@@ -10,6 +10,43 @@ from app.models.hand_model import Hand
 from app.services.exceptions import GameError
 from app.utils.sqlalchemy_safe import safe_flag_modified
 
+from app.utils.websockets_manager import manager
+
+
+def _get_card_name(raw_card: object) -> str | None:
+    """Normaliza y devuelve el nombre de la carta desde distintos formatos.
+
+    Soporta:
+    - string (nombre directamente)
+    - dict (keys: 'name', 'card_name', 'card_type')
+    - objetos con atributos 'name', 'card_name' o 'card_type'
+    """
+    if isinstance(raw_card, str):
+        return raw_card
+    if isinstance(raw_card, dict):
+        return raw_card.get('name') or raw_card.get('card_name') or raw_card.get('card_type')
+    return getattr(raw_card, 'name', None) or getattr(raw_card, 'card_name', None) or getattr(raw_card, 'card_type', None)
+
+
+async def _notify_blackmailed(game_id: str, sender, receiver, card_name: str) -> None:
+    """Envía un broadcast cuando una carta 'Blackmailed' es enviada entre jugadores.
+
+    sender/receiver pueden ser dicts o objetos ORM; se extrae el id de forma segura.
+    """
+    sender_id = sender['id'] if isinstance(sender, dict) else getattr(sender, 'id', None)
+    receiver_id = receiver['id'] if isinstance(receiver, dict) else getattr(receiver, 'id', None)
+    _msg = {
+        "type": "blackmailed_sent",
+        "from_player_id": sender_id,
+        "to_player_id": receiver_id,
+        "card": card_name
+    }
+    try:
+        await manager.broadcast(game_id, _msg)
+    except Exception:
+        # No queremos que falle el intercambio por un problema de WS
+        return
+
 async def effect_card_trade(
     game: Game,
     player: Player,
@@ -55,14 +92,29 @@ async def effect_card_trade(
             session.add(hand)
         hands.append(hand)
 
-    aux = hands[0].cards.pop(indx[0]) # Carta del jugador
-    if aux == "Card Trade":
+    # Movimiento 1: jugador -> target
+    aux = hands[0].cards.pop(indx[0])  # Carta del jugador
+    card_name = _get_card_name(aux)
+    if card_name == "Card Trade":
         raise GameError("No puedes intercambiar la carta 'Card Trade'", code=400)
-    
+
     hands[1].cards.insert(indx[1], aux)
-    
-    aux = hands[1].cards.pop(indx[1]) # Carta de jugador objetivo
+
+    # Si la carta enviada era 'Blackmailed', notificar via WS quién la envió y quién la recibió
+    if card_name == "Blackmailed":
+        await _notify_blackmailed(game.id, players[0], players[1], card_name)
+
+    # Movimiento 2: target -> jugador (retorno)
+    aux = hands[1].cards.pop(indx[1])  # Carta de jugador objetivo
+    returned_card_name = _get_card_name(aux)
     hands[0].cards.insert(indx[0], aux)
+
+    # Si la carta devuelta era 'Blackmailed', notificar también
+    if returned_card_name == "Blackmailed":
+        await _notify_blackmailed(game.id, players[1], players[0], returned_card_name)
+
+    card_exchanged = [hands[0].cards[indx[0]], hands[1].cards[indx[1]]]
+    
 
     await session.commit()
 
@@ -70,6 +122,7 @@ async def effect_card_trade(
         "player_id": player.id,
         "target_player_id": target_player_id,
         "target_player_name": target_player.name,
-        "cards_exchanged": [hands[0].cards[indx[0]], hands[1].cards[indx[1]]],
+        "cards_exchanged": card_exchanged,
         "cannot_be_cancelled": False
     }
+
