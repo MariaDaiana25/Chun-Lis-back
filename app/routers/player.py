@@ -46,7 +46,14 @@ async def list_players_by_game(game_id: str, session: AsyncSession = Depends(get
         all_secrets = game.secretos_por_jugador.get(player_key, []) if game and game.secretos_por_jugador else []
         
         # NUEVO: Obtener índices de secretos revelados
-        revealed_indexes = player.revealed_secret_indexes.get(player_key, []) if hasattr(player, 'revealed_secret_indexes') and player.revealed_secret_indexes else []
+        # revealed_secret_indexes es un dict {player_id: [indexes]}, así que usamos player_key
+        # Si player.revealed_secret_indexes es None o no existe, usar dict vacío
+        revealed_indexes_dict = player.revealed_secret_indexes if (hasattr(player, 'revealed_secret_indexes') and player.revealed_secret_indexes) else {}
+        revealed_indexes = revealed_indexes_dict.get(player_key, [])
+        
+        # DEBUG: Log para verificar que los índices revelados se están leyendo correctamente
+        if revealed_indexes:
+            print(f"🔍 Player {player.name} (ID: {player_key}) tiene secretos revelados en índices: {revealed_indexes}")
         
         # Construir array de secretos manteniendo las posiciones originales
         secrets = []

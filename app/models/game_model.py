@@ -42,6 +42,10 @@ class Game(Base):
 
     table_cards = Column(MutableList.as_mutable(JSON), default=list)
 
+    # Campos para manejo de detectives que solicitan revelación
+    current_target_player_id = Column(Integer, nullable=True)  # ID del jugador objetivo seleccionado
+    pending_detective_set = Column(MutableDict.as_mutable(JSON), default=dict)  # Set detective pendiente de ejecutar
+
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game")
     #Es una lista con todas las manos (cartas) que están en este juego.

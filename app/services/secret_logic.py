@@ -13,6 +13,7 @@ from app.models.game_model import Game
 from app.models.player_model import Player
 
 from app.schemas.secret_schema import HideSecretRequest, HideSecretResponse, RevealSecretRequest, RevealSecretResponse, StealSecretRequest, StealSecretResponse
+from app.schemas.schemas import PlaySetRequest
 
 ACCOMPLICE = "You're the Accomplice!"
 ACCOMPLICE_ALT = "You're the Accomplice!!"
