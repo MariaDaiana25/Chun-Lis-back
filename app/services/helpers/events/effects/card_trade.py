@@ -35,13 +35,6 @@ async def effect_card_trade(
         if i is None or i < 0 or i > game.max_players:
             raise GameError("Índice de carta no válido", code=400)
 
-    #if player.hand.cards.get(indx[0]) == "Card Trade":
-    #    raise GameError("No puedes intercambiar la carta 'Card Trade'", code=400)
-
-    # Cargar la mano de ambos jugadores.
-    # `player` y `target_player` pueden ser objetos Player o dicts (en tests).
-    # No intentar llamar al constructor Player(...) porque la clase ORM no espera
-    # recibir otra instancia o dict como argumento.
     players = [player, target_player]
     hands = []
     for p in players:
@@ -63,7 +56,11 @@ async def effect_card_trade(
         hands.append(hand)
 
     aux = hands[0].cards.pop(indx[0]) # Carta del jugador
+    if aux == "Card Trade":
+        raise GameError("No puedes intercambiar la carta 'Card Trade'", code=400)
+    
     hands[1].cards.insert(indx[1], aux)
+    
     aux = hands[1].cards.pop(indx[1]) # Carta de jugador objetivo
     hands[0].cards.insert(indx[0], aux)
 

@@ -22,12 +22,18 @@ async def effect_point_your_suspicions(
     el jugador mas votado debe revelar un secreto a eleccion"""
     
     players_id = []
-    for p in game.players:
-        if not p:
-            raise GameError(f"Jugador {p} no encontrado en la partida", code=404)
-        players_id.append(p.id)
-    
-    
+    gp = game.__dict__.get('players')
+    if gp is None:
+        result = await session.execute(select(Player).where(Player.game_id == game.id))
+        gp = result.scalars().all()
+    #pdb.set_trace()
+
+
+    for p in gp:
+        pid = p['id'] if isinstance(p, dict) else getattr(p, 'id', None)
+        if pid is not None:
+            players_id.append(pid)
+
     # Validar que este en fase de votacion
     votes = extra_data.get("votes", []) # dict con ids de jugadores votados ej: (3,3,1,2,3) o (1,2,3,4,5) o (1,2)
     if not votes:
@@ -70,16 +76,6 @@ async def effect_point_your_suspicions(
         if secret_index is None or secret_index < 0 or secret_index >= len(game.secretos_por_jugador):
             raise GameError("Índice de secreto no válido", code=400)
 
-        #Cargar la mano del sospechoso
-        result = await session.execute(
-            select(Hand).where(
-                Hand.player_id == suspect_player.id,
-                Hand.game_id == game.id
-            )
-        )
-        hand = result.scalars().first()
-        if not hand or secret_index >= len(hand.secrets):
-            raise GameError("El jugador sospechoso no tiene ese secreto", code=404)
         # Delegar la lógica concreta de revelado al módulo centralizado
         req = RevealSecretRequest(player_id=suspect_id, game_id=game.id, secret_index=secret_index)
         resp = await reveal_secret_logic(req, session)

@@ -100,11 +100,11 @@ async def orchestrate_event(
     )
     
     # 6. Manejar descarte de la carta de evento
-    # Para cartas con 2 fases, NO descartar en Fase 1
     is_two_phase_card_phase1 = (
         (event_card_name == "Look into the ashes" and effect_result.get("phase") == "selection")
         or (event_card_name == "Delay the murderer's escape!" and effect_result.get("phase") == "selection")
         or (event_card_name == "Dead Card Folly" and effect_result.get("phase") == "selecting_cards")
+        or (event_card_name == "Point your Suspicions" and effect_result.get("phase") in ("voting", "conclusion"))
     )
     
     if not is_two_phase_card_phase1:
