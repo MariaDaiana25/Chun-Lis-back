@@ -39,9 +39,9 @@ def validate_event_play(
     
     # Validar que es el turno del jugador (usando función común)
     validate_player_turn(game, player)
-    
-    # Validar que la carta está en la mano del jugador
-    if not hand.cards or event_card_name not in hand.cards:
+    if extra_data and extra_data.get("_is_steal_revealed"):
+        pass
+    elif not hand.cards or event_card_name not in hand.cards:
         raise GameError(
             f"No tienes la carta '{event_card_name}' en tu mano",
             code=400
