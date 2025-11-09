@@ -103,8 +103,9 @@ async def orchestrate_event(
     is_two_phase_card_phase1 = (
         (event_card_name == "Look into the ashes" and effect_result.get("phase") == "selection")
         or (event_card_name == "Delay the murderer's escape!" and effect_result.get("phase") == "selection")
-        or (event_card_name == "Dead Card Folly" and effect_result.get("phase") == "selecting_cards")
-        or (event_card_name == "Point your Suspicions" and effect_result.get("phase") in ("voting", "conclusion"))
+        or (event_card_name == "Dead card folly" and effect_result.get("phase") == "selecting_cards")
+        or (event_card_name == "Point your suspicions" and effect_result.get("phase") in ("voting", "conclusion"))
+
     )
     
     if not is_two_phase_card_phase1:
@@ -192,13 +193,13 @@ async def dispatch_event_effect(
         "Early train to Paddington": lambda: effect_early_train_to_paddington(
             game
         ),
-        "Card Trade": lambda: effect_card_trade(
+        "Card trade": lambda: effect_card_trade(
+            game, player, hand, extra_data, session
+        ),
+        "Point your suspicions": lambda: effect_point_your_suspicions(
             game, player, extra_data, session
         ),
-        "Point your Suspicions": lambda: effect_point_your_suspicions(
-            game, player, extra_data, session
-        ),
-        "Dead Card Folly": lambda: effect_dead_card_folly(
+        "Dead card folly": lambda: effect_dead_card_folly(
             game, player, extra_data, session
         ),
     }
