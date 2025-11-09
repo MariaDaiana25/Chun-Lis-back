@@ -1,6 +1,8 @@
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+import pdb
+
 
 from app.models.game_model import Game
 from app.models.player_model import Player
@@ -18,14 +20,23 @@ async def effect_dead_card_folly(
     """Todos los jugadores deben pasar una carta de su mano al jugador a su izquierda o derecha, 
     el jugador activo decide en que direccion"""
 
-    # Preparar datos
-    players_id = [p.id for p in game.players if p]
+    players_id = []
+    gp = game.__dict__.get('players')
+    if gp is None:
+        result = await session.execute(select(Player).where(Player.game_id == game.id))
+        gp = result.scalars().all()
+    #pdb.set_trace()
+
+
+    for p in gp:
+        pid = p['id'] if isinstance(p, dict) else getattr(p, 'id', None)
+        if pid is not None:
+            players_id.append(pid)
 
     direction = extra_data.get("direction")  # 'left' o 'right'
     if direction not in ("left", "right"):
         raise GameError("Debes especificar 'direction' en extra_data como 'left' o 'right'", code=400)
 
-    # Cargar las manos de todos los jugadores (incluye la del actor que ya fue cargada por orchestrate_event)
     hands: dict[int, Hand] = {}
     for pid in players_id:
         result = await session.execute(
@@ -41,13 +52,34 @@ async def effect_dead_card_folly(
         hands[pid] = hand
 
     # Verificar si todos los jugadores han seleccionado un índice (fase de selección)
-    card_index_map = extra_data.get("card_index", {}) or {}
-    missing = [pid for pid in players_id if str(pid) not in card_index_map and pid not in card_index_map]
-    if missing:
+    if not extra_data.get("card_index"):
         return {
             "phase": "selecting_cards",
             "message": "Todos los jugadores deben pasar una carta a su izquierda o derecha"
         }
+    card_index_map = extra_data.get("card_index", {}) or {}
+    # normalizar: a veces el cliente puede enviar el mapping como JSON-string
+    if isinstance(card_index_map, str):
+        try:
+            import json
+            card_index_map = json.loads(card_index_map)
+        except Exception:
+            # Intentar parsear formatos tolerantes como "{(5,0),(6,0)}" o "[(5,0),(6,0)]"
+            try:
+                import re
+                pairs = re.findall(r"\(?\s*(\d+)\s*,\s*(\d+)\s*\)?", card_index_map)
+                if pairs:
+                    card_index_map = {int(k): int(v) for k, v in pairs}
+                else:
+                    # intento alternativo tipo "5:0,6:0"
+                    kvs = re.findall(r"(\d+)\s*[:=]\s*(\d+)", card_index_map)
+                    if kvs:
+                        card_index_map = {int(k): int(v) for k, v in kvs}
+                    else:
+                        card_index_map = {}
+            except Exception:
+                card_index_map = {}
+
 
     # Ejecutar intercambio
     if extra_data.get("phase") == "card_swap":
@@ -58,11 +90,11 @@ async def effect_dead_card_folly(
             if not hand:
                 raise GameError(f"Mano del jugador {player_id} no encontrada", code=404)
 
-            # Obtener índice (puede venir como str key)
+            # Obtener índice (puede venir como str key o int key)
             idx = None
-            if str(player_id) in card_index_map:
+            if isinstance(card_index_map, dict) and str(player_id) in card_index_map:
                 idx = int(card_index_map[str(player_id)])
-            elif player_id in card_index_map:
+            elif isinstance(card_index_map, dict) and player_id in card_index_map:
                 idx = int(card_index_map[player_id])
             else:
                 raise GameError(f"Índice de carta no proporcionado para jugador {player_id}", code=400)

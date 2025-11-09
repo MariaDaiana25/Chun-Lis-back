@@ -277,6 +277,14 @@ def effect_ariadne_oliver(game, hand, target_set, player, target_player, secret_
     safe_flag_modified(hand, "cards")
     safe_flag_modified(game, "discard_pile")
     safe_flag_modified(game, "played_sets")
+
+    # Si el set es propio, se repite la acción del set (no se revela secreto)
+    if player.id == target_player.id:
+        return {
+            "effect": "ariadne_oliver_repeat",
+            "ariadne_added_to_set": True,
+            "repetir_accion_set": True
+        }
     
     # Revelar secreto del dueño del set
     target_key = str(target_player.id)
