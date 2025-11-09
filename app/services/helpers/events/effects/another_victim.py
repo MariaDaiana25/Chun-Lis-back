@@ -13,7 +13,11 @@ from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
 from app.services.exceptions import GameError
+
 from app.utils.sqlalchemy_safe import safe_flag_modified
+from app.services.helpers.play.effects.detective_effects import get_detective_effect
+from app.services.helpers.steal.steal_utils import transfer_set_ownership
+from app.services.helpers.steal.effects.steal_effects import apply_another_victim_effect, register_visible_card
 
 
 async def effect_another_victim(
@@ -71,9 +75,6 @@ async def effect_another_victim(
     if not target_player:
         raise GameError("Jugador objetivo no encontrado", code=404)
     
-    # Importar helpers de steal
-    from app.services.helpers.steal.steal_utils import transfer_set_ownership
-    from app.services.helpers.steal.effects.steal_effects import apply_another_victim_effect, register_visible_card
 
     # Transferir propiedad usando helper
     transfer_set_ownership(game, set_index, player, target_player)
@@ -93,10 +94,34 @@ async def effect_another_victim(
     # Registrar carta visible en la mesa
     register_visible_card(game, player)
 
+    # Ejecutar efecto inmediato del detective del set robado
+    set_type = target_set.get("type", "unknown")
+    detective_effect_result = None
+    effect_func = get_detective_effect(set_type)
+    if effect_func:
+        # Obtener datos necesarios del extra_data
+        effect_target_player_id = extra_data.get("effect_target_player_id")
+        effect_secret_index = extra_data.get("effect_secret_index")
+        # Validar que se proveen los datos necesarios
+        if effect_target_player_id is None or effect_secret_index is None:
+            raise GameError(f"El efecto del detective '{set_type}' requiere 'effect_target_player_id' y 'effect_secret_index' en extra_data", code=400)
+        # Cargar el jugador objetivo
+        effect_target_player = await session.get(Player, effect_target_player_id)
+        if not effect_target_player:
+            raise GameError(f"Jugador objetivo {effect_target_player_id} no encontrado para el efecto de {set_type}", code=404)
+        # Ejecutar el efecto (ajustar según la firma de cada detective si es necesario)
+        detective_effect_result = effect_func(
+            game,
+            player.id,
+            effect_target_player,
+            effect_secret_index
+        )
+
     return {
         "set_stolen": True,
         "set_index": set_index,
         "stolen_from": target_player_id,
         "stolen_from_name": target_player.name,
-        "set_type": target_set.get("type", "unknown")
+        "set_type": set_type,
+        "detective_effect_result": detective_effect_result
     }

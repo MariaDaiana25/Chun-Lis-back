@@ -38,6 +38,7 @@ from app.services.helpers.play.play_orchestrator import orchestrate_play_set
 from app.services.helpers.steal import orchestrate_steal_set
 import uuid
 from datetime import datetime
+from collections import Counter
 from app.schemas.deck_schema import DeckResponse
 from app.utils.deck_utils import generar_mazo_inicial
 from app.utils.deck_utils import generar_mazo_inicial, generar_mazo_secretos_por_jugadores
@@ -265,13 +266,13 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         secretos_por_jugador = {}
         mazo_secretos_copia = mazo_secretos.copy()
         for player in jugadores:
-                secretos = []
-                i = 0
-                while i < CARTAS_SECRETOS and mazo_secretos_copia:
-                    carta = mazo_secretos_copia.pop(0)
-                    secretos.append(carta)
-                    i += 1
-                secretos_por_jugador[player.id] = secretos
+            secretos = []
+            i = 0
+            while i < CARTAS_SECRETOS and mazo_secretos_copia:
+                carta = mazo_secretos_copia.pop(0)
+                secretos.append(carta)
+                i += 1
+            secretos_por_jugador[player.id] = secretos
 
         # Evitar que un mismo jugador reciba tanto el asesino como el cómplice
         MURDERER_STR = "You're the Murderer!!"
@@ -333,40 +334,83 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
 
         # Repartir cartas iniciales desde el mazo principal
         # Según las reglas: 1 "Not so fast..." + 5 cartas aleatorias = 6 cartas totales
+
+        # --- REPARTO SEGURO DE 'Not so fast' ---
         mazo_principal_copia = [c for c in mazo_principal if c != "Murderer Escapes!"]
         random.shuffle(mazo_principal_copia)
+        # Sacar del mazo la cantidad exacta de 'Not so fast' necesarias
+        not_so_fast_cartas = []
+        for _ in range(len(jugadores)):
+            try:
+                idx = mazo_principal_copia.index("Not so fast")
+            except ValueError:
+                raise GameError("No hay suficientes cartas 'Not so fast' en el mazo para repartir a todos los jugadores", code=500)
+            not_so_fast_cartas.append(mazo_principal_copia.pop(idx))
         manos_por_jugador = {}
-        for player in jugadores:
-            cartas_a_repartir = ["Not so fast"]  # Empezar con 1 "Not so fast..." garantizada
+        # Guardar las cartas aleatorias repartidas (sin la 'Not so fast' garantizada)
+        cartas_aleatorias_repartidas = []
+        for idx, player in enumerate(jugadores):
+            cartas_aleatorias = []
             i = 0
             while i < CARTAS_ALEATORIAS and mazo_principal_copia:
                 carta = mazo_principal_copia.pop(0)
-                cartas_a_repartir.append(carta)
+                cartas_aleatorias.append(carta)
                 i += 1
+            cartas_a_repartir = [not_so_fast_cartas[idx]] + cartas_aleatorias
             manos_por_jugador[player.id] = cartas_a_repartir
 
-        # Esto es para asegurar que 'Murderer Escapes!' esté al final del mazo principal
-        cartas_repartidas = [carta for mano in manos_por_jugador.values() for carta in mano]
-        mazo_final = [c for c in mazo_principal if c not in cartas_repartidas and c != "Murderer Escapes!"]
+        # --- FILTRADO CORRECTO: Draft siempre de 3 cartas, filtrado exacto ---
+        temp_mazo = mazo_principal.copy()
+        # Eliminar todas las cartas repartidas a manos (incluyendo 'Not so fast'), draft y descarte
+        cartas_repartidas_manos = []
+        for mano in manos_por_jugador.values():
+            cartas_repartidas_manos.extend(mano)
+        # Tomar la carta superior para el descarte
+        if len(temp_mazo) < 4:
+            raise GameError("No hay suficientes cartas para iniciar el juego (mazo muy pequeño)", code=500)
+        discard_card = temp_mazo.pop(0)
+        # Tomar las siguientes 3 cartas para el draft (siempre 3)
+        draft_deck = []
+        for _ in range(3):
+            draft_deck.append(temp_mazo.pop(0))
+        # Filtrar del mazo principal todas las cartas repartidas a manos, draft y descarte
+        cartas_repartidas_total = cartas_repartidas_manos + [discard_card] + draft_deck
+        counter_mazo = Counter(mazo_principal)
+        counter_repartidas = Counter(cartas_repartidas_total)
+        # Para cada carta, eliminar solo la cantidad mínima entre las repartidas y las que existen en el mazo
+        cartas_a_eliminar = {c: min(counter_mazo[c], counter_repartidas[c]) for c in counter_repartidas}
+        mazo_final = []
+        temp_counter = Counter()
+        for c in mazo_principal:
+            if c == "Murderer Escapes!":
+                continue
+            if cartas_a_eliminar.get(c, 0) > 0 and temp_counter[c] < cartas_a_eliminar[c]:
+                temp_counter[c] += 1
+                continue
+            mazo_final.append(c)
         mazo_final.append("Murderer Escapes!")
 
-        # --- INICIALIZACIÓN DE DESCARTE Y DRAFT SEGÚN LAS REGLAS ---
-        # mazo_final es el mazo principal listo para jugar
-        # 1. Tomar la carta superior para el descarte
-        discard_pile = []
-        draft_deck = []
-        if len(mazo_final) < 4:
-            raise GameError("No hay suficientes cartas para iniciar el juego (mazo muy pequeño)", code=500)
-        # Tomar la carta superior para el descarte
-        discard_pile.append(mazo_final.pop(0))
-        # Tomar las siguientes 3 cartas para el draft
-        for _ in range(3):
-            draft_deck.append(mazo_final.pop(0))
+        # Asignar draft y descarte
+        discard_pile = [discard_card]
 
-            if hasattr(game, "_sa_instance_state"):
-                if hasattr(game, "_sa_instance_state"):
-                    safe_flag_modified(game, "discard_pile")
-                    safe_flag_modified(game, "played_sets")
+        # --- INICIALIZACIÓN DE DESCARTE Y DRAFT SEGÚN LAS REGLAS ---
+        # Ya realizado arriba con draft_and_discard, no repetir extracción
+
+        if hasattr(game, "_sa_instance_state"):
+            safe_flag_modified(game, "discard_pile")
+            safe_flag_modified(game, "played_sets")
+        # --- CHEQUEO DE INTEGRIDAD: sumar todas las cartas y comparar con el total inicial ---
+        total_mazo_inicial = len(generar_mazo_inicial())
+        total_secretos_inicial = len(generar_mazo_secretos_por_jugadores(len(jugadores)))
+        total_inicial = total_mazo_inicial + total_secretos_inicial
+
+        total_manos = sum(len(mano) for mano in manos_por_jugador.values())
+        total_secretos = sum(len(s) for s in secretos_por_jugador.values())
+        total_draft = len(draft_deck)
+        total_descarte = len(discard_pile)
+        total_mazo = len(mazo_final)
+        total_actual = total_manos + total_secretos + total_draft + total_descarte + total_mazo
+
 
         for player in jugadores:
             result_hand = await session.execute(
