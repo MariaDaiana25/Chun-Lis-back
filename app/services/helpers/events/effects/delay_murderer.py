@@ -33,48 +33,28 @@ async def effect_delay_murderer_escape(
     if not hasattr(game, 'discard_pile') or not game.discard_pile:
         raise GameError("El descarte está vacío", code=400)
     
-    # Obtener selección de cartas y orden
-    card_selection = extra_data.get("card_selection", [])
-    
+    import random
     # Obtener las últimas 5 del descarte
     top_five = game.discard_pile[-5:] if len(game.discard_pile) >= 5 else game.discard_pile[:]
-    
-    if not card_selection:
-        # Fase 1 (opcional): Mostrar cartas disponibles
-        return {
-            "phase": "selection",
-            "available_cards": top_five,
-            "message": "Selecciona hasta 5 cartas del descarte (en el orden que quieras ponerlas en el mazo)"
-        }
-    
-    # Fase 2: Aplicar la selección
-    if len(card_selection) > 5:
-        raise GameError("Solo puedes tomar hasta 5 cartas", code=400)
-    
-    # Validar que todas las cartas seleccionadas están en el top 5
-    for card in card_selection:
-        if card not in top_five:
-            raise GameError(
-                f"La carta '{card}' no está en las 5 superiores del descarte",
-                code=400
-            )
-    
+
+    # Selección automática: tomar todas las que haya (hasta 5) y barajar
+    card_selection = top_five.copy()
+    random.shuffle(card_selection)
+
     # Remover las cartas del descarte
     for card in card_selection:
         game.discard_pile.remove(card)
-    
-    # Agregar al mazo en el orden especificado (boca abajo = al inicio del deck)
+
+    # Agregar al mazo en orden aleatorio (boca abajo = al inicio del deck)
     if not hasattr(game, 'deck') or game.deck is None:
         game.deck = []
-    
-    # Insertar al inicio del deck en el orden dado
-    for card in reversed(card_selection):  # Reversed para mantener el orden
+    for card in reversed(card_selection):
         game.deck.insert(0, card)
-    
+
     # Marcar modificaciones
     safe_flag_modified(game, "discard_pile")
     safe_flag_modified(game, "deck")
-    
+
     return {
         "phase": "completed",
         "cards_moved": len(card_selection),

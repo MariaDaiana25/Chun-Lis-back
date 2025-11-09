@@ -137,6 +137,11 @@ class PlaySetRequest(BaseModel):
     game_id: str | None = None
     card_ids: list[str]
     target_set_index: int | None = None
+    
+    # Campos opcionales para efectos de detective
+    effect_target_player_id: int | None = None  # Jugador objetivo del efecto
+    effect_secret_index: int | None = None  # Índice del secreto a revelar/ocultar
+    
     # Opcional: preferencia de dónde reponer cartas después de jugar.
     # Valores válidos: 'deck' (mazo principal), 'draft' (draft) o una lista como
     # ['deck','draft'] para indicar orden por carta (permite mezclar). Si no se envía,
@@ -202,3 +207,16 @@ class SocialDisgraceResponse(BaseModel):
    player_id: int
    social_disgrace: bool
 
+class ActiveGameInfo (BaseModel):
+    game_id: str
+    status: bool
+    num_players: int
+    actual_player_turn: str
+
+class ActiveGameRequest (BaseModel):
+    player_id: int
+    
+class ActiveGameResponse (BaseModel):
+    player_id: int
+    active_games: list[ActiveGameInfo]
+    

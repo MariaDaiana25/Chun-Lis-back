@@ -1,11 +1,14 @@
 from fastapi import APIRouter, status, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from app.schemas.schemas import PlayerCreate, PlayerResponse, PlayerSchema
+from app.schemas.schemas import (PlayerCreate, PlayerResponse, PlayerSchema,
+                                ActiveGameRequest, ActiveGameInfo, ActiveGameResponse)
 from app.db.database import get_session, get_async_session
 from app.services.player_service import register_player
 from app.models.player_model import Player
 from typing import List
+from app.services.exceptions import GameError
+from app.services.player_service import list_active_games_logic
 
 router = APIRouter()
 
@@ -34,7 +37,7 @@ async def list_players_by_game(game_id: str, session: AsyncSession = Depends(get
     result = await session.execute(select(Player).where(Player.game_id == game_id))
     players = result.scalars().all()
     
-    # Enriquecer con información de secretos
+    # Enriquecer con informaciï¿½n de secretos
     players_with_secrets = []
     for player in players:
         player_key = str(player.id)
@@ -42,7 +45,7 @@ async def list_players_by_game(game_id: str, session: AsyncSession = Depends(get
         # NUEVO: Obtener todos los secretos del jugador (en sus posiciones originales)
         all_secrets = game.secretos_por_jugador.get(player_key, []) if game and game.secretos_por_jugador else []
         
-        # NUEVO: Obtener índices de secretos revelados
+        # NUEVO: Obtener Ã­ndices de secretos revelados
         revealed_indexes = player.revealed_secret_indexes.get(player_key, []) if hasattr(player, 'revealed_secret_indexes') and player.revealed_secret_indexes else []
         
         # Construir array de secretos manteniendo las posiciones originales
@@ -78,3 +81,13 @@ async def list_players_by_game(game_id: str, session: AsyncSession = Depends(get
         players_with_secrets.append(player_dict)
     
     return players_with_secrets
+
+
+@router.get("/{player_id}/games/active", status_code=status.HTTP_200_OK)
+async def list_active_games(player_id: int, session: AsyncSession = Depends(get_session)):
+
+    try:
+        request = ActiveGameRequest(player_id=player_id)
+        return await list_active_games_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))

@@ -10,13 +10,15 @@ from app.models.hand_model import Hand
 from app.services.exceptions import GameError
 from app.utils.websockets_manager import ConnectionManager
 from app.utils.sqlalchemy_safe import safe_flag_modified
-from app.services.helpers.play.play_set_utils import set_cartas_por_levantar
+from app.services.helpers.play.play_utils import set_cartas_por_levantar
+from app.services.helpers.common import (
+    load_game_entity,
+    load_player_entity,
+    load_hand_entity
+)
 
 from .event_utils import (
     EVENT_CARDS,
-    load_game_entity,
-    load_player_entity,
-    load_hand_entity,
     handle_event_card_discard
 )
 from .validation import validate_event_play, validate_extra_data_for_event
@@ -98,10 +100,11 @@ async def orchestrate_event(
     )
     
     # 6. Manejar descarte de la carta de evento
-    # Para cartas con 2 fases, NO descartar en Fase 1
     is_two_phase_card_phase1 = (
         (event_card_name == "Look into the ashes" and effect_result.get("phase") == "selection")
         or (event_card_name == "Delay the murderer's escape!" and effect_result.get("phase") == "selection")
+        or (event_card_name == "Dead Card Folly" and effect_result.get("phase") == "selecting_cards")
+        or (event_card_name == "Point your Suspicions" and effect_result.get("phase") in ("voting", "conclusion"))
     )
     
     if not is_two_phase_card_phase1:
@@ -175,7 +178,7 @@ async def dispatch_event_effect(
             game, player, extra_data, session
         ),
         "Another Victim": lambda: effect_another_victim(
-            game, player, extra_data, session
+            game, player, extra_data, session, hand=hand
         ),
         "Look into the ashes": lambda: effect_look_into_ashes(
             game, hand, extra_data
@@ -190,7 +193,7 @@ async def dispatch_event_effect(
             game
         ),
         "Card Trade": lambda: effect_card_trade(
-            game, player, extra_data, session
+            game, player, hand, extra_data, session
         ),
         "Point your Suspicions": lambda: effect_point_your_suspicions(
             game, player, extra_data, session
