@@ -74,7 +74,7 @@ def validate_extra_data_for_event(
         "Cards off the table": ["target_player_id"],
         "Another Victim": ["set_index", "target_player_id"],
         "Look into the ashes": [],  # Opcional: card_selection en fase 2
-        "And then there was one more...": ["secret_card", "target_player_id"],
+        "And then there was one more...": ["source_player_id", "secret_index", "target_player_id"],
         "Delay the murderer's escape!": [],  # Opcional: card_selection en fase 2
         "Early train to Paddington": []  # No requiere extra_data
     }
