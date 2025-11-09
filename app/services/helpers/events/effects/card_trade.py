@@ -52,8 +52,8 @@ async def effect_card_trade(
     if target_card_index >= len(target_hand.cards):
         raise GameError("Índice de la carta objetivo fuera de rango", code=400)
 
-    if hand.cards[player_card_index].lower() == "card trade":
-        raise GameError("No puedes intercambiar la propia carta 'Card Trade'", code=400)
+    if hand.cards[player_card_index] == "Card trade":
+        raise GameError("No puedes intercambiar la propia carta 'Card trade'", code=400)
 
     try:
         card_from_player = hand.cards.pop(player_card_index)
