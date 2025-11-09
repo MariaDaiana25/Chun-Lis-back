@@ -7,6 +7,7 @@ from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
 from app.services.exceptions import GameError
+from app.services.helpers.common import validate_player_turn
 
 
 def validate_event_play(
@@ -36,15 +37,11 @@ def validate_event_play(
             code=400
         )
     
-    # Validar que es el turno del jugador
-    if game.turn_order[game.current_turn_index] != player.name:
-        raise GameError(
-            "No es tu turno para jugar una carta de evento",
-            code=403
-        )
-    
-    # Validar que la carta está en la mano del jugador
-    if not hand.cards or event_card_name not in hand.cards:
+    # Validar que es el turno del jugador (usando función común)
+    validate_player_turn(game, player)
+    if extra_data and extra_data.get("_is_steal_revealed"):
+        pass
+    elif not hand.cards or event_card_name not in hand.cards:
         raise GameError(
             f"No tienes la carta '{event_card_name}' en tu mano",
             code=400
@@ -77,7 +74,7 @@ def validate_extra_data_for_event(
         "Cards off the table": ["target_player_id"],
         "Another Victim": ["set_index", "target_player_id"],
         "Look into the ashes": [],  # Opcional: card_selection en fase 2
-        "And then there was one more...": ["secret_card", "target_player_id"],
+        "And then there was one more...": ["source_player_id", "secret_index", "target_player_id"],
         "Delay the murderer's escape!": [],  # Opcional: card_selection en fase 2
         "Early train to Paddington": []  # No requiere extra_data
     }
