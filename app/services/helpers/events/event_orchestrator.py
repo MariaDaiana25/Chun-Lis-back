@@ -193,7 +193,7 @@ async def dispatch_event_effect(
             game
         ),
         "Card Trade": lambda: effect_card_trade(
-            game, player, extra_data, session
+            game, player, hand, extra_data, session
         ),
         "Point your Suspicions": lambda: effect_point_your_suspicions(
             game, player, extra_data, session
