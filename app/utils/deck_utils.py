@@ -3,6 +3,7 @@ import random
 
 # --- MAZO PRINCIPAL ---
 def generar_mazo_inicial():
+    # Mazo principal: 61 cartas según reglamento (sin "Murderer Escapes!")
     cartas_cantidades = [
         ("Harley Quin Wildcard", 4),
         ("Ariadne Oliver", 3),
@@ -29,17 +30,19 @@ def generar_mazo_inicial():
     mazo = []
     for nombre, cantidad in cartas_cantidades:
         mazo.extend([nombre] * cantidad)
+    total_cartas = len(mazo)
+    if total_cartas != 61:
+        raise ValueError(f"El mazo principal debe tener 61 cartas antes de agregar 'Murderer Escapes!', pero tiene {total_cartas}. Revisa cartas_cantidades.")
     random.shuffle(mazo)
-
-    # Esto es para asegurar que 'Murderer Escapes!' esté al final del mazo principal
-    mazo = [carta for carta in mazo if carta != "Murderer Escapes!"] + ["Murderer Escapes!"]
+    # Agregar 'Murderer Escapes!' al final (siempre 62 cartas)
+    mazo.append("Murderer Escapes!")
     return mazo
 
 
 # --- MAZO DE SECRETOS SEGÚN CANTIDAD DE JUGADORES ---
 def generar_mazo_secretos_por_jugadores(num_jugadores):
     """
-    Genera el mazo de secretos según la cantidad de jugadores, basado en las reglas:
+    Generar el mazo según la cantidad de jugadores de acuerdo a las reglas del juego:
     - 2 jugadores: 5 "Secret" + "You're The Murderer!!"
     - 3 jugadores: 8 "Secret" + "You're The Murderer!!"
     - 4 jugadores: 11 "Secret" + "You're The Murderer!!"

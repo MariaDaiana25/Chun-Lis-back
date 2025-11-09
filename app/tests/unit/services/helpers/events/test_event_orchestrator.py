@@ -441,43 +441,52 @@ async def test_delay_murderer_phase2_moves_cards_to_deck_bottom(mock_broadcast, 
 
 @pytest.mark.asyncio
 @patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
-async def test_another_victim_discards_target_played_set(mock_broadcast, mock_session):
-    """Another Victim descarta un set jugado del jugador objetivo."""
+async def test_another_victim_applies_detective_effect(mock_broadcast, mock_session):
+    """Another Victim roba un set y ejecuta inmediatamente el efecto del detective robado."""
     # Arrange
     player = make_player(1, "Alice", "game-123")
     target = make_player(2, "Bob", "game-123")
     hand = make_hand(1, "game-123", ["Another Victim", "Card1"])
     game = make_game("game-123", started=True, players=[player, target])
-    
+    # Bob tiene secretos
+    game.secretos_por_jugador = {"2": ["SecretA", "SecretB"]}
+    target.revealed_secret_indexes = {"2": []}
+    # Set de Bob en mesa
     game.played_sets = [
         {
             "player_id": 2,
             "player_name": "Bob",
-            "type": "Miss Marple",
-            "cards": ["Miss Marple", "Miss Marple"]
+            "type": "Tommy Beresford",
+            "cards": ["Tommy Beresford"]
         }
     ]
-    
-    # Configurar mocks para game, player, y target
-    mock_session.get = AsyncMock(side_effect=itertools.cycle([game, player, target]))
-    
+    # Configurar mocks
+    mock_session.get = AsyncMock(side_effect=itertools.cycle([game, player, target, target]))
     mock_hand_result = MagicMock()
     mock_hand_result.scalars.return_value.first.return_value = hand
     mock_session.execute = AsyncMock(return_value=mock_hand_result)
-    
     # Act
     result = await orchestrate_event(
         player_id=1,
         game_id="game-123",
         event_card_name="Another Victim",
-        extra_data={"set_index": 0, "target_player_id": 2},
+        extra_data={
+            "set_index": 0,
+            "target_player_id": 2,
+            "effect_target_player_id": 2,  # Ejemplo de objetivo: Bob
+            "effect_secret_index": 0       # Ejemplo de revelado: primer secreto
+        },
         session=mock_session
     )
-    
     # Assert
     assert result["success"] is True
     assert result["effect_applied"]["set_stolen"] is True
-    # Verificar que el set ahora pertenece al player (Alice, id=1)
+    assert result["effect_applied"]["set_type"] == "Tommy Beresford"
+    detective_effect = result["effect_applied"]["detective_effect_result"]
+    assert detective_effect["effect"] == "tommy_beresford"
+    assert detective_effect["target_player_id"] == 2
+    assert detective_effect["secret_index"] == 0
+    assert detective_effect["secret_revealed"] == "SecretA"
     assert game.played_sets[0]["player_id"] == 1
     assert game.played_sets[0]["player_name"] == "Alice"
     assert game.played_sets[0]["stolen"] is True
@@ -491,7 +500,7 @@ async def test_another_victim_discards_target_played_set(mock_broadcast, mock_se
 @pytest.mark.asyncio
 @patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
 async def test_one_more_secret_hides_revealed_secret(mock_broadcast, mock_session):
-    """And then there was one more... oculta un secreto revelado."""
+    """And then there was one... oculta un secreto revelado."""
     # Arrange
     player = make_player(1, "Alice", "game-123")
     target = make_player(2, "Bob", "game-123")
@@ -526,7 +535,7 @@ async def test_one_more_secret_hides_revealed_secret(mock_broadcast, mock_sessio
 @pytest.mark.asyncio
 @patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
 async def test_one_more_secret_removes_social_disgrace(mock_broadcast, mock_session):
-    """And then there was one more... puede remover desgracia social."""
+    """And then there was one... puede remover desgracia social."""
     # Arrange
     player = make_player(1, "Alice", "game-123")
     target = make_player(2, "Bob", "game-123")
@@ -821,7 +830,7 @@ async def test_dead_card_folly_swap_phase(mock_broadcast, mock_session):
         assert set(e.keys()) == {"from", "to", "card"}
     all_cards = hand1.cards + hand2.cards + hand3.cards
     assert set(all_cards) == {"A1", "B1", "C1"}
-
+    
 @pytest.mark.asyncio
 @patch('app.services.helpers.events.event_orchestrator.manager.broadcast')
 async def test_dead_card_folly_all_phases(mock_broadcast, mock_session):

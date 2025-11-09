@@ -232,6 +232,22 @@ def test_effect_ariadne_oliver_reveals_owner_secret():
     assert "Ariadne Oliver" in target_set["cards"]
 
 
+# ---------------------------------------------------------------------
+# Test: Ariadne Oliver en set propio (debe permitir repetir acción)
+# ---------------------------------------------------------------------
+def test_effect_ariadne_oliver_repeat_action_on_own_set():
+    """Ariadne Oliver en set propio debe permitir repetir la acción del set (no revela secreto)."""
+    game, player1, _ = setup_game_with_secrets()
+    hand = make_hand(player1.id, game.id, cards=["Ariadne Oliver", "C1", "C2"])
+    target_set = {"type": "Hercule Poirot", "player_id": player1.id, "cards": ["Hercule Poirot"]}
+
+    result = effect_ariadne_oliver(game, hand, target_set, player1, player1, secret_index=0)
+    assert result["effect"] == "ariadne_oliver_repeat"
+    assert result["ariadne_added_to_set"] is True
+    assert result["repetir_accion_set"] is True
+    assert "Ariadne Oliver" in target_set["cards"]
+
+
 # =====================================================================
 # TESTS: get_detective_effect
 # =====================================================================
