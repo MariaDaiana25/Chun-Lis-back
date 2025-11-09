@@ -17,9 +17,9 @@ EVENT_CARDS = {
     "And then there was one more...",
     "Delay the murderer's escape!",
     "Early train to Paddington",
-    "Card trade",
-    "Point your suspicions",
-    "Dead card folly"
+    "Card Trade",
+    "Point your Suspicions",
+    "Dead Card Folly"
 }
 
 NOT_SO_FAST = "Not so fast"
