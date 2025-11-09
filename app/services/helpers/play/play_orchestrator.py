@@ -67,12 +67,31 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
 
             # 3a.1. Ejecutar efecto de detective si corresponde
             effect_func = get_detective_effect(first_type)
-            if effect_func:
+            
+            # Detectar si es un REQUEST_REVEAL detective (el target elige el secreto después)
+            request_reveal_detectives = [
+                "Tommy Beresford", 
+                "Tuppence Beresford", 
+                "Lady Eileen 'Bundle' Brent",
+                "Mr Satterthwaite"
+            ]
+            is_request_reveal = first_type in request_reveal_detectives
+            
+            if effect_func and not is_request_reveal:
+                # REVEAL_SECRET: Ejecutar efecto inmediatamente (Poirot, Miss Marple)
                 # Validar que se enviaron los datos necesarios para el efecto
                 if request.effect_target_player_id is None or request.effect_secret_index is None:
                     raise GameError(
                         f"La carta {first_type} requiere especificar effect_target_player_id y effect_secret_index",
                         code=400
+                    )
+                
+                # Obtener el objeto Player objetivo
+                target_player = await session.get(Player, request.effect_target_player_id)
+                if not target_player:
+                    raise GameError(
+                        f"No se encontró el jugador objetivo con ID {request.effect_target_player_id}",
+                        code=404
                     )
                 
                 # Detectar bonus/mecánicas especiales
@@ -105,11 +124,6 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                 
                 # Ejecutar efecto según la carta
                 try:
-                    # Cargar el jugador objetivo para los efectos
-                    target_player = await session.get(Player, request.effect_target_player_id)
-                    if not target_player:
-                        raise GameError(f"Jugador objetivo {request.effect_target_player_id} no encontrado", code=404)
-                    
                     if first_type == "Mr Satterthwaite":
                         effect_result = effect_func(
                             game, player.id, target_player,
@@ -131,8 +145,9 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                             request.effect_secret_index
                         )
                     
-                    # Marcar player modificado para actualizar revealed_secret_indexes
-                    safe_flag_modified(target_player, "revealed_secret_indexes")
+                    # Marcar game modificado para actualizar revealed_secrets/secretos_por_jugador
+                    safe_flag_modified(game, "revealed_secrets")
+                    safe_flag_modified(game, "secretos_por_jugador")
                     
                 except Exception as e:
                     raise GameError(f"Error al ejecutar efecto de {first_type}: {str(e)}", code=500)
@@ -158,6 +173,20 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                 broadcast_data["detective_effect"] = effect_result
 
             await manager.broadcast(request.game_id, broadcast_data)
+            
+            # Si hubo un efecto de revelación de secreto, enviar broadcast específico
+            if effect_result and "secret_revealed" in effect_result:
+                await manager.broadcast(request.game_id, {
+                    "event": "secret_revealed",
+                    "game_id": request.game_id,
+                    "revealer_id": player.id,
+                    "revealer_name": player.name,
+                    "target_player_id": effect_result.get("target_player_id"),
+                    "secret_index": effect_result.get("secret_index"),
+                    "secret": effect_result.get("secret_revealed"),
+                    "effect_type": effect_result.get("effect")
+                })
+
 
             return PlaySetResponse(
                 success=True,
@@ -170,6 +199,51 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
         result_info = await process_existing_set(
             game, hand, player, request, non_jokers, jokers, target_idx, session
         )
+        
+        # 3b.1. Ejecutar efecto de detective si se agregó una carta detective
+        effect_result = None
+        added_card_type = result_info.get("set_type") or first_type
+        effect_func = get_detective_effect(added_card_type)
+        
+        # Detectar si es un REQUEST_REVEAL detective (igual que para sets nuevos)
+        request_reveal_detectives = [
+            "Tommy Beresford", 
+            "Tuppence Beresford", 
+            "Lady Eileen 'Bundle' Brent",
+            "Mr Satterthwaite"
+        ]
+        is_request_reveal = added_card_type in request_reveal_detectives
+        
+        if effect_func and not is_request_reveal:
+            # REVEAL_SECRET: Ejecutar efecto inmediatamente (Poirot, Miss Marple)
+            # Validar que se enviaron los datos necesarios para el efecto
+            if request.effect_target_player_id is None or request.effect_secret_index is None:
+                raise GameError(
+                    f"La carta {added_card_type} requiere especificar effect_target_player_id y effect_secret_index",
+                    code=400
+                )
+            
+            # Obtener el objeto Player objetivo
+            target_player = await session.get(Player, request.effect_target_player_id)
+            if not target_player:
+                raise GameError(
+                    f"No se encontró el jugador objetivo con ID {request.effect_target_player_id}",
+                    code=404
+                )
+            
+            # Ejecutar el efecto (simplificado, solo Poirot/Miss Marple por ahora)
+            try:
+                effect_result = effect_func(
+                    game, player.id, target_player,
+                    request.effect_secret_index
+                )
+                
+                # Marcar game modificado
+                safe_flag_modified(game, "revealed_secrets")
+                safe_flag_modified(game, "secretos_por_jugador")
+                
+            except Exception as e:
+                raise GameError(f"Error al ejecutar efecto de {added_card_type}: {str(e)}", code=500)
         
         # Persistir cambios
         safe_flag_modified(game, "turn_phase")
@@ -190,6 +264,20 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                 "cards": result_info.get("cards"),
                 "action": action
             })
+            
+            # Si hubo efecto de revelación, enviar broadcast adicional
+            if effect_result and "secret_revealed" in effect_result:
+                await manager.broadcast(request.game_id, {
+                    "event": "secret_revealed",
+                    "game_id": request.game_id,
+                    "revealer_id": player.id,
+                    "revealer_name": player.name,
+                    "target_player_id": effect_result.get("target_player_id"),
+                    "secret_index": effect_result.get("secret_index"),
+                    "secret": effect_result.get("secret_revealed"),
+                    "effect_type": effect_result.get("effect")
+                })
+            
             return PlaySetResponse(
                 success=True,
                 message="Cartas añadidas a tu set",

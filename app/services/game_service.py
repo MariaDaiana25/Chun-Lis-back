@@ -35,7 +35,7 @@ from app.utils.set_utils import (
 )
 from sqlalchemy.orm import selectinload
 from app.services.helpers.play.play_orchestrator import orchestrate_play_set
-from app.services.helpers.steal import orchestrate_steal_set
+from app.services.helpers.steal.steal_orchestrator import orchestrate_steal_set
 import uuid
 from datetime import datetime
 from collections import Counter
@@ -255,7 +255,7 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         game.turn_order = turn_order  # Guardar el orden de turnos
         
         CARTAS_SECRETOS = 3
-        CARTAS_ALEATORIAS = 5  # Cambiado: cada jugador recibe 5 aleatorias + 1 "Not so fast..."
+        CARTAS_INICIALES = 6
         jugadores = game.players
 
         # Generar ambos mazos
@@ -352,7 +352,7 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         for idx, player in enumerate(jugadores):
             cartas_aleatorias = []
             i = 0
-            while i < CARTAS_ALEATORIAS and mazo_principal_copia:
+            while i < CARTAS_INICIALES and mazo_principal_copia:
                 carta = mazo_principal_copia.pop(0)
                 cartas_aleatorias.append(carta)
                 i += 1
@@ -923,9 +923,20 @@ async def select_target_player_logic(request: SelectTargetRequest, session: Asyn
         if player.name != current_turn_player_name:
             raise GameError("No tienes el turno", code=403)
         
-        #atributo temporal para recordar la selección
+        # Guardar el jugador objetivo temporalmente
         game.current_target_player_id = target.id
         await session.commit()
+        
+        # Broadcast para notificar al jugador objetivo
+        await manager.broadcast(request.game_id, {
+            "event": "detective_reveal_requested",
+            "requester_id": player.id,
+            "requester_name": player.name,
+            "target_id": target.id,
+            "target_name": target.name,
+            "message": f"{player.name} te ha solicitado que reveles un secreto"
+        })
+        
         return SelectTargetResponse(succes=True, player_id=player.id, target_id=target.id)
     
     except GameError:

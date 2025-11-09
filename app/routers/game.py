@@ -130,11 +130,27 @@ async def get_secretos(game_id: str, player_id: int = Query(..., description="ID
     game = result.scalars().first()
     if not game:
         return {"error": "Partida no encontrada"}
+    
+    # Obtener el jugador para acceder a revealed_secret_indexes
+    player_result = await session.execute(select(Player).where(Player.game_id == game_id, Player.id == player_id))
+    player = player_result.scalars().first()
+    
     secretos = game.secretos_por_jugador
     secrets = secretos.get(str(player_id)) if secretos else None
     if secrets is None:
         return {"error": "Secreto no encontrado para el jugador"}
-    return {"secrets": secrets}
+    
+    # Obtener índices revelados del jugador
+    revealed_indexes = []
+    if player and hasattr(player, 'revealed_secret_indexes') and player.revealed_secret_indexes:
+        revealed_indexes = player.revealed_secret_indexes.get(str(player_id), [])
+    
+    print(f"🔍 GET /secretos - Player {player_id}: revealed_indexes = {revealed_indexes}")
+    
+    return {
+        "secrets": secrets,
+        "revealed_secret_indexes": revealed_indexes
+    }
 
 # 10. Finalizar Partida
 @router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
