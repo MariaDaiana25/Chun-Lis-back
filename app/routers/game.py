@@ -162,13 +162,16 @@ async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)
     try:
         result = await finish_game_logic(game_id, session)
         
-        # Broadcast del resultado final a todos los jugadores
-        await manager.broadcast(game_id, {
-            "event": "game_finished",
-            "winner": result.get("winner"),
-            "reason": result.get("reason"),
-            "message": result.get("message")
-        })
+        # Solo hacer broadcast si el juego realmente finalizó
+        if result.get("success", False):
+            # Broadcast del resultado final a todos los jugadores
+            await manager.broadcast(game_id, {
+                "event": "game_finished",
+                "success": True,
+                "winner": result.get("winner"),
+                "reason": result.get("reason"),
+                "message": result.get("message")
+            })
         
         return result
     except GameError as e:
