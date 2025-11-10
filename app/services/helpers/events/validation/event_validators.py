@@ -37,9 +37,24 @@ def validate_event_play(
             code=400
         )
     
-    # Validar que es el turno del jugador (usando función común)
-    validate_player_turn(game, player)
+    # Validar turno EXCEPTO para Dead Card Folly cuando los jugadores envían cartas
+    # (Dead Card Folly permite que todos los jugadores envíen cartas, no solo el activo)
+    is_dead_card_folly_submission = (
+        event_card_name == "Dead Card Folly" and 
+        extra_data.get("card_index") is not None and
+        extra_data.get("phase") != "card_swap"
+    )
+    
+    if not is_dead_card_folly_submission:
+        # Validar que es el turno del jugador (usando función común)
+        validate_player_turn(game, player)
+    
+    # Validar que el jugador tiene la carta de evento en su mano
+    # EXCEPTO cuando es una sumisión de Dead Card Folly (el jugador envía UNA carta, no la de evento)
     if extra_data and extra_data.get("_is_steal_revealed"):
+        pass
+    elif is_dead_card_folly_submission:
+        # En Dead Card Folly, los jugadores envían cartas de su mano, no la carta de evento
         pass
     elif not hand.cards or event_card_name not in hand.cards:
         raise GameError(
