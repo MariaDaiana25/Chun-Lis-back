@@ -90,6 +90,15 @@ async def effect_and_then_there_was_one_more(
         if total_secrets == 0 or remaining_revealed < total_secrets:
             source_player.is_in_social_disgrace = False
             social_disgrace_removed_source = True
+            # Broadcast del evento de salida de desgracia social
+            from app.utils.websockets_manager import manager
+            await manager.broadcast(game.id, {
+                "event": "removed_social_disgrace",
+                "player_id": source_player.id,
+                "player_name": source_player.name,
+                "game_id": game.id,
+                "message": f"{source_player.name} ya no está en desgracia social"
+            })
 
     # Verificar si se remueve desgracia social del jugador destino
     social_disgrace_removed_target = False
@@ -99,6 +108,15 @@ async def effect_and_then_there_was_one_more(
         if target_revealed < target_total:
             target_player.is_in_social_disgrace = False
             social_disgrace_removed_target = True
+            # Broadcast del evento de salida de desgracia social
+            from app.utils.websockets_manager import manager
+            await manager.broadcast(game.id, {
+                "event": "removed_social_disgrace",
+                "player_id": target_player.id,
+                "player_name": target_player.name,
+                "game_id": game.id,
+                "message": f"{target_player.name} ya no está en desgracia social"
+            })
 
     return {
         "removed_secret": removed_secret,
