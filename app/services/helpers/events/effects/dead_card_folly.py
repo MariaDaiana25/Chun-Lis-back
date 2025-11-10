@@ -9,7 +9,6 @@ from app.models.player_model import Player
 from app.models.hand_model import Hand
 
 from app.services.exceptions import GameError
-from app.services.helpers.events.devious import devious_notify_manager
 from app.utils.sqlalchemy_safe import safe_flag_modified
 from app.utils.websockets_manager import manager
 
@@ -207,10 +206,8 @@ async def effect_dead_card_folly(
             pos = players_id.index(player_id)
             if direction == "left":
                 target_id = players_id[(pos - 1) % length]
-                await devious_notify_manager(game.id, player_id, target_id, aux)
             else:
                 target_id = players_id[(pos + 1) % length]
-                await devious_notify_manager(game.id, player_id, target_id, aux)
 
             hands[target_id].cards.append(aux)
             safe_flag_modified(hand, "cards")
