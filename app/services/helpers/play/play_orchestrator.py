@@ -186,6 +186,23 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                     "secret": effect_result.get("secret_revealed"),
                     "effect_type": effect_result.get("effect")
                 })
+            
+            # Si hubo un efecto de ocultar secreto (Parker Pyne), enviar broadcast específico
+            if effect_result and "secret_hidden" in effect_result:
+                # Obtener el nombre del jugador objetivo
+                target_player_obj = await session.get(Player, effect_result.get("target_player_id"))
+                target_player_name = target_player_obj.name if target_player_obj else "Unknown"
+                
+                await manager.broadcast(request.game_id, {
+                    "event": "secret_hidden",
+                    "game_id": request.game_id,
+                    "player_id": player.id,
+                    "player_name": player.name,
+                    "target_player_id": effect_result.get("target_player_id"),
+                    "target_player_name": target_player_name,
+                    "secret_index": effect_result.get("secret_hidden"),
+                    "effect_type": effect_result.get("effect")
+                })
 
 
             return PlaySetResponse(
@@ -275,6 +292,23 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                     "target_player_id": effect_result.get("target_player_id"),
                     "secret_index": effect_result.get("secret_index"),
                     "secret": effect_result.get("secret_revealed"),
+                    "effect_type": effect_result.get("effect")
+                })
+            
+            # Si hubo efecto de ocultar secreto (Parker Pyne), enviar broadcast adicional
+            if effect_result and "secret_hidden" in effect_result:
+                # Obtener el nombre del jugador objetivo
+                target_player_obj = await session.get(Player, effect_result.get("target_player_id"))
+                target_player_name = target_player_obj.name if target_player_obj else "Unknown"
+                
+                await manager.broadcast(request.game_id, {
+                    "event": "secret_hidden",
+                    "game_id": request.game_id,
+                    "player_id": player.id,
+                    "player_name": player.name,
+                    "target_player_id": effect_result.get("target_player_id"),
+                    "target_player_name": target_player_name,
+                    "secret_index": effect_result.get("secret_hidden"),
                     "effect_type": effect_result.get("effect")
                 })
             

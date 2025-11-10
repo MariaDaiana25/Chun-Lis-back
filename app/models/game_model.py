@@ -46,6 +46,10 @@ class Game(Base):
     current_target_player_id = Column(Integer, nullable=True)  # ID del jugador objetivo seleccionado
     pending_detective_set = Column(MutableDict.as_mutable(JSON), default=dict)  # Set detective pendiente de ejecutar
 
+    # Campo para Dead Card Folly: guardar selecciones de cartas pendientes
+    # Estructura: {"direction": "left"|"right", "card_selections": {player_id: card_index}}
+    dead_card_folly_state = Column(MutableDict.as_mutable(JSON), default=dict)
+
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game")
     #Es una lista con todas las manos (cartas) que están en este juego.

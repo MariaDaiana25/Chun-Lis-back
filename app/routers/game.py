@@ -336,10 +336,7 @@ async def play_in_social_disgrace(game_id: str, request: SocialDisgraceRequest, 
 # 18. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
-    import logging
-    logging.warning(f"WebSocket intento de conexión: game_id={game_id}, name='{name}'")
     if not name or not name.strip() or name == "Anon":
-        logging.error(f"Conexión rechazada: nombre inválido ('{name}')")
         await websocket.close(code=403)
         return
     await manager.connect(game_id, websocket, player_name = name)
@@ -348,7 +345,6 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
             await websocket.receive_text() #mantiene la conexión abierta
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
-        logging.info(f"Limpieza de WebSocket completada para {name}")
 
 @router.post("/{game_id}/leave", response_model=QuitGameLobbyResponse, status_code=status.HTTP_200_OK)
 async def quit_game_lobby(player_id:int, game_id:str, session: AsyncSession = Depends(get_session))-> QuitGameLobbyResponse:

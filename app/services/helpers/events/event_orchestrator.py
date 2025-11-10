@@ -128,13 +128,18 @@ async def orchestrate_event(
     # 7. Commit a la base de datos
     await session.commit()
     
-    # 8. Broadcast del evento a los jugadores
-    await broadcast_event_played(
-        game_id=game_id,
-        player_name=player.name,
-        event_card_name=event_card_name,
-        effect_result=effect_result
-    )
+    # 8. Broadcast del evento a los jugadores (usando manager.broadcast directamente como play_orchestrator)
+    message = {
+        "event": "event_played",
+        "type": "event_played",
+        "player_name": player.name,
+        "event_card_name": event_card_name,
+        "effect": effect_result
+    }
+    await manager.broadcast(game.id, message)
+    
+    # 8b. Dead Card Folly ya envía su propio broadcast desde el efecto, como los detectives
+    # No necesitamos broadcast adicional aquí
     
     # 9. Retornar resultado combinado
     return {
@@ -228,12 +233,12 @@ async def broadcast_event_played(
         event_card_name: Nombre de la carta de evento
         effect_result: Resultado del efecto aplicado
     """
-    await manager.broadcast(
-        game_id,
-        {
-            "type": "event_played",
-            "player_name": player_name,
-            "event_card_name": event_card_name,
-            "effect": effect_result
-        }
-    )
+    message = {
+        "event": "event_played",
+        "type": "event_played",
+        "player_name": player_name,
+        "event_card_name": event_card_name,
+        "effect": effect_result
+    }
+    
+    await manager.broadcast(str(game_id), message)
