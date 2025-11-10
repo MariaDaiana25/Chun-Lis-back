@@ -49,6 +49,10 @@ class Game(Base):
     # Campo para Dead Card Folly: guardar selecciones de cartas pendientes
     # Estructura: {"direction": "left"|"right", "card_selections": {player_id: card_index}}
     dead_card_folly_state = Column(MutableDict.as_mutable(JSON), default=dict)
+    
+    # Campo para Point your Suspicions: guardar votos pendientes
+    # Estructura: {"votes": {player_id: voted_player_id}, "total_players": int, "card_player_id": int}
+    point_your_suspicions_state = Column(MutableDict.as_mutable(JSON), default=dict)
 
     #TODO: mazo, draft
     players = relationship("Player", back_populates="game")

@@ -37,24 +37,36 @@ def validate_event_play(
             code=400
         )
     
-    # Validar turno EXCEPTO para Dead Card Folly cuando los jugadores envían cartas
-    # (Dead Card Folly permite que todos los jugadores envíen cartas, no solo el activo)
+    # --- INICIO DE MODIFICACIÓN ---
+    
+    # EXCEPCIÓN 1: "Dead Card Folly"
     is_dead_card_folly_submission = (
         event_card_name == "Dead Card Folly" and 
         extra_data.get("card_index") is not None and
         extra_data.get("phase") != "card_swap"
     )
     
-    if not is_dead_card_folly_submission:
+    # EXCEPCIÓN 2: "Point your Suspicions"
+    # (Un jugador envía su voto individual o revelación de secreto)
+    is_pys_voting_submission = (
+        event_card_name == "Point your Suspicions" and
+        (extra_data.get("voted_player_id") is not None or 
+         extra_data.get("secret_index") is not None)
+    )
+    
+    # Validar turno EXCEPTO para Dead Card Folly o Votación PYS
+    if not is_dead_card_folly_submission and not is_pys_voting_submission:
         # Validar que es el turno del jugador (usando función común)
         validate_player_turn(game, player)
     
     # Validar que el jugador tiene la carta de evento en su mano
-    # EXCEPTO cuando es una sumisión de Dead Card Folly (el jugador envía UNA carta, no la de evento)
+    # EXCEPTO cuando es una sumisión de Dead Card Folly O una votación PYS
     if extra_data and extra_data.get("_is_steal_revealed"):
         pass
     elif is_dead_card_folly_submission:
-        # En Dead Card Folly, los jugadores envían cartas de su mano, no la carta de evento
+        pass
+    elif is_pys_voting_submission:
+        # Es un voto, no necesita tener la carta de evento en la mano
         pass
     elif not hand.cards or event_card_name not in hand.cards:
         raise GameError(
@@ -93,6 +105,14 @@ def validate_extra_data_for_event(
         "Delay the murderer's escape!": [],  # Opcional: card_selection en fase 2
         "Early train to Paddington": []  # No requiere extra_data
     }
+    
+    # --- INICIO DE MODIFICACIÓN ---
+    # No validar 'extra_data' para Point your Suspicions o Dead Card Folly,
+    # ya que sus 'extra_data' cambian según la fase.
+    # Sus efectos individuales (effects/) manejan la validación.
+    if event_card_name in ("Point your Suspicions", "Dead Card Folly"):
+        return
+    # --- FIN DE MODIFICACIÓN ---
     
     required = required_fields.get(event_card_name, [])
     

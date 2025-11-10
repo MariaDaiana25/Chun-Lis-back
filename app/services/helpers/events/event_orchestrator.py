@@ -100,14 +100,31 @@ async def orchestrate_event(
     )
     
     # 6. Manejar descarte de la carta de evento
+    # Para cartas de múltiples fases, solo NO descartar en la fase inicial del jugador activo
     is_two_phase_card_phase1 = (
         (event_card_name == "Look into the ashes" and effect_result.get("phase") == "selection")
         or (event_card_name == "Delay the murderer's escape!" and effect_result.get("phase") == "selection")
         or (event_card_name == "Dead Card Folly" and effect_result.get("phase") == "selecting_cards")
-        or (event_card_name == "Point your Suspicions" and effect_result.get("phase") in ("voting", "conclusion"))
     )
     
-    if not is_two_phase_card_phase1:
+    # Point your Suspicions: Descartar SOLO en la fase "voting" (primera vez), NO en waiting_for_votes
+    is_pys_initial_play = (
+        event_card_name == "Point your Suspicions" and 
+        effect_result.get("phase") == "voting"
+    )
+    
+    is_pys_intermediate_phase = (
+        event_card_name == "Point your Suspicions" and 
+        effect_result.get("phase") in ("waiting_for_votes", "reveal_secret")
+    )
+    
+    # Descartar la carta SOLO si:
+    # - NO es fase 1 de cartas de dos fases (Look into ashes, Delay, Dead Card Folly)
+    # - O SI es Point your Suspicions en fase "voting" (primera jugada)
+    # - Pero NO si es Point your Suspicions en fases intermedias
+    should_discard = (not is_two_phase_card_phase1 and not is_pys_intermediate_phase) or is_pys_initial_play
+    
+    if should_discard:
         discard_info = handle_event_card_discard(event_card_name, hand, game)
         
         # Jugar un evento cuenta como acción principal → cambiar fase a "discard_and_end_turn"
@@ -132,6 +149,7 @@ async def orchestrate_event(
     message = {
         "event": "event_played",
         "type": "event_played",
+        "player_id": player.id,
         "player_name": player.name,
         "event_card_name": event_card_name,
         "effect": effect_result
@@ -220,6 +238,7 @@ async def dispatch_event_effect(
 
 async def broadcast_event_played(
     game_id: str,
+    player_id: int,
     player_name: str,
     event_card_name: str,
     effect_result: dict[str, Any]
@@ -229,6 +248,7 @@ async def broadcast_event_played(
     
     Args:
         game_id: ID de la partida
+        player_id: ID del jugador que jugó el evento
         player_name: Nombre del jugador que jugó el evento
         event_card_name: Nombre de la carta de evento
         effect_result: Resultado del efecto aplicado
@@ -236,6 +256,7 @@ async def broadcast_event_played(
     message = {
         "event": "event_played",
         "type": "event_played",
+        "player_id": player_id,
         "player_name": player_name,
         "event_card_name": event_card_name,
         "effect": effect_result

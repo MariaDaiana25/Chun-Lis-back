@@ -42,7 +42,6 @@ from collections import Counter
 from app.schemas.deck_schema import DeckResponse
 from app.utils.deck_utils import generar_mazo_inicial
 from app.utils.deck_utils import generar_mazo_inicial, generar_mazo_secretos_por_jugadores
-from app.services.helpers.play.play_utils import set_cartas_por_levantar
 import random
 
 
@@ -256,7 +255,7 @@ async def start_game_logic(game_id: str, request: StartGameRequest, session: Asy
         game.turn_order = turn_order  # Guardar el orden de turnos
         
         CARTAS_SECRETOS = 3
-        CARTAS_INICIALES = 5
+        CARTAS_INICIALES = 6
         jugadores = game.players
 
         # Generar ambos mazos
@@ -526,18 +525,6 @@ async def end_turn_logic(request: EndTurnRequest, session: AsyncSession) -> EndT
                 next_player = p
                 break
 
-
-        # Permitir que el nuevo jugador reponga hasta 6 cartas si tiene menos
-        if next_player:
-            result_hand = await session.execute(
-                select(Hand).where(Hand.player_id == next_player.id, Hand.game_id == game.id)
-            )
-            next_hand = result_hand.scalars().first()
-            if next_hand:
-                needed = 6 - len(next_hand.cards)
-                if needed > 0:
-                    set_cartas_por_levantar(game, next_player.id, needed)
-
         await session.commit()
 
         # Notificación por WebSocket
@@ -720,8 +707,7 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
 
     else:
         result_players = await session.execute(select(Player).where(Player.game_id == game.id))
-        players = result_players.scalars().all()
-        
+        players = result_players.scalars().all()       
         if (asesino != None):
             # Solo aplicar esta condición si hay más de 2 jugadores en la partida
             non_murderer_players = [p for p in players if p.id != asesino.id]

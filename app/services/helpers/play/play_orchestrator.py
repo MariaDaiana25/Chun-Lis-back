@@ -138,15 +138,8 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                         )
                         effect_result["has_partner"] = has_tommy and has_tuppence
                         effect_result["is_cancelable"] = not (has_tommy and has_tuppence)
-                    elif first_type == "Parker Pyne":
-                        # Parker Pyne es async y necesita session
-                        effect_result = await effect_func(
-                            game, player.id, target_player,
-                            request.effect_secret_index,
-                            session
-                        )
                     else:
-                        # Resto de efectos (Hercule, Miss Marple, Bundle)
+                        # Resto de efectos (Hercule, Miss Marple, Parker Pyne, Bundle)
                         effect_result = effect_func(
                             game, player.id, target_player,
                             request.effect_secret_index
@@ -208,8 +201,6 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                     "target_player_id": effect_result.get("target_player_id"),
                     "target_player_name": target_player_name,
                     "secret_index": effect_result.get("secret_hidden"),
-                    "was_in_social_disgrace": effect_result.get("was_in_social_disgrace", False),
-                    "social_disgrace_removed": effect_result.get("social_disgrace_removed", False),
                     "effect_type": effect_result.get("effect")
                 })
 
@@ -318,8 +309,6 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                     "target_player_id": effect_result.get("target_player_id"),
                     "target_player_name": target_player_name,
                     "secret_index": effect_result.get("secret_hidden"),
-                    "was_in_social_disgrace": effect_result.get("was_in_social_disgrace", False),
-                    "social_disgrace_removed": effect_result.get("social_disgrace_removed", False),
                     "effect_type": effect_result.get("effect")
                 })
             
