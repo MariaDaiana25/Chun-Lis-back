@@ -14,7 +14,11 @@ from app.models.game_model import Game
 from app.models.player_model import Player
 from app.models.hand_model import Hand
 from app.services.exceptions import GameError
+
 from app.utils.sqlalchemy_safe import safe_flag_modified
+from app.utils.websockets_manager import manager
+from fastapi import WebSocket
+import asyncio
 
 
 NOT_SO_FAST = "Not so fast"
@@ -73,10 +77,25 @@ async def effect_cards_off_the_table(
         game.discard_pile = []
     game.discard_pile.extend(discarded_cards)
     
+
     # Marcar modificaciones
     safe_flag_modified(target_hand, "cards")
     safe_flag_modified(game, "discard_pile")
-    
+
+    # Enviar evento WS personalizado a todos los jugadores, el frontend filtra por target_player_id
+    game_id_str = str(game.id)
+    if game_id_str in manager.active_connections:
+        for ws in manager.active_connections[game_id_str]:
+            await manager.send_personal_message(
+                {
+                    "type": "cards_off_the_table_targeted",
+                    "message": "Te han jugado 'Cards off the table'. Se eliminarán tus 'Not so fast'.",
+                    "game_id": game.id,
+                    "target_player_id": target_player_id
+                },
+                ws
+            )
+
     return {
         "target_player_id": target_player_id,
         "target_player_name": target_player.name,
