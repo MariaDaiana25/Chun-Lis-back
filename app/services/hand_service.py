@@ -100,8 +100,8 @@ async def descarte_carta(request: DiscardCardRequest, session: AsyncSession) -> 
             discarded_cards.append(card_id)
 
         hand.cards = list(hand.cards)
-        # Setear la cantidad de cartas que puede levantar
-        cartas_a_levantar = len(discarded_cards)
+        # Permitir levantar hasta tener 6 cartas en mano, no solo la cantidad descartada
+        cartas_a_levantar = max(len(discarded_cards), 6 - len(hand.cards))
         if not hasattr(game, "cartas_por_levantar") or game.cartas_por_levantar is None:
             game.cartas_por_levantar = {}
         game.cartas_por_levantar[str(request.player_id)] = cartas_a_levantar

@@ -31,3 +31,16 @@ class LastDiscardedCardsResponse(BaseModel):
     player_id: int 
     game_id: str 
     last_discarded_cards_id: list[str]
+    
+    
+class SocialFauxPasRequest(BaseModel):
+    game_id: str
+    player_id: int
+    target_id: int
+    social_faux_pas_id: str
+
+class SocialFauxPasResponse(BaseModel):
+    success: bool
+    player_id: int
+    target_id: int
+    revealed_card_id: str
