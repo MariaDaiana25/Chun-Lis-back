@@ -708,8 +708,13 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
     else:
         result_players = await session.execute(select(Player).where(Player.game_id == game.id))
         players = result_players.scalars().all()
+        
         if (asesino != None):
-            if all(p.is_in_social_disgrace for p in players if p.id != asesino.id):
+            # Solo aplicar esta condición si hay más de 2 jugadores en la partida
+            non_murderer_players = [p for p in players if p.id != asesino.id]
+            all_in_disgrace = all(p.is_in_social_disgrace for p in non_murderer_players)
+            
+            if len(players) > 2 and all_in_disgrace:
                 await delete_players_and_game(game, session)
                 #msj WS
                 return {
@@ -718,8 +723,20 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
                     "reason": "Todos en desgracia social menos el asesino",
                     "message": f"Partida finalizada. El asesino {asesino_nombre if asesino_nombre else 'Desconocido'} escapa"
                 }
-
-            else:
+            
+            # Verificar si el asesino fue revelado
+            asesino_revelado = False
+            if asesino:
+                player_key = str(asesino.id)
+                # Asegurarse de que revealed_secret_indexes existe y es un dict
+                revealed_indexes_dict = getattr(asesino, 'revealed_secret_indexes', None) or {}
+                revealed_indexes = revealed_indexes_dict.get(player_key, [])
+                
+                # El asesino está revelado si su secreto (índice 0) fue revelado
+                if 0 in revealed_indexes:
+                    asesino_revelado = True
+            
+            if asesino_revelado:
                 # Encontrar al cómplice
                 complice = None
                 complice_nombre = None
@@ -751,6 +768,14 @@ async def finish_game_logic(game_id: str, session: AsyncSession):
                     "reason": "El asesino fue revelado!",
                     "message": f"Partida finalizada. Ganadores: {ganadores_str}"
                 }
+        
+        # Si llegamos aquí, no hay condiciones de victoria cumplidas
+        return {
+            "success": False,
+            "winner": None,
+            "reason": "El juego continúa",
+            "message": "No se han cumplido las condiciones de victoria"
+        }
 
     
 async def get_deck_top_cards_logic(
