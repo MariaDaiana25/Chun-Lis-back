@@ -123,7 +123,7 @@ def effect_mr_satterthwaite(game, player_id, target_player, secret_index, has_ha
     return result
 
 
-def effect_parker_pyne(game, player_id, target_player, secret_index):
+async def effect_parker_pyne(game, player_id, target_player, secret_index, session):
     """
     Parker Pyne: En lugar de revelar un secreto, voltea un secreto revelado boca abajo.
     Esto puede remover la desgracia social.
@@ -133,10 +133,14 @@ def effect_parker_pyne(game, player_id, target_player, secret_index):
         player_id: ID del jugador que juega Parker Pyne
         target_player: Objeto Player objetivo
         secret_index: Índice del secreto a ocultar
+        session: Sesión de base de datos
     
     Returns:
-        dict con el secreto ocultado
+        dict con el secreto ocultado y estados de desgracia social
     """
+    from app.services.secret_logic import hide_secret_logic
+    from app.schemas.secret_schema import HideSecretRequest
+    
     target_key = str(target_player.id)
     
     # Validar que hay secretos revelados
@@ -147,18 +151,28 @@ def effect_parker_pyne(game, player_id, target_player, secret_index):
     if secret_index not in target_player.revealed_secret_indexes[target_key]:
         raise GameError(f"El secreto {secret_index} no está revelado", code=400)
     
-    # Ocultar el secreto
-    target_player.revealed_secret_indexes[target_key].remove(secret_index)
-    safe_flag_modified(target_player, "revealed_secret_indexes")
+    # Obtener el secreto que se va a ocultar
+    player_secrets = game.secretos_por_jugador.get(target_key, [])
+    if secret_index >= len(player_secrets):
+        raise GameError(f"Índice de secreto inválido", code=400)
     
-    # Si ya no tiene secretos revelados, remover desgracia social
-    # (esto se manejará en el orchestrator)
+    secret_to_hide = player_secrets[secret_index]
+    
+    # Usar hide_secret_logic para ocultar el secreto correctamente
+    hide_request = HideSecretRequest(
+        game_id=game.id,
+        player_id=target_player.id,
+        secret=secret_to_hide
+    )
+    
+    hide_result = await hide_secret_logic(hide_request, session)
     
     return {
         "effect": "parker_pyne",
         "target_player_id": target_player.id,
         "secret_hidden": secret_index,
-        "can_remove_disgrace": len(target_player.revealed_secret_indexes[target_key]) == 0
+        "was_in_social_disgrace": hide_result.was_in_social_disgrace,
+        "social_disgrace_removed": hide_result.social_disgrace_removed
     }
 
 

@@ -154,26 +154,42 @@ async def hide_secret_logic(request: HideSecretRequest, session: AsyncSession) -
     if request.secret in (ACCOMPLICE, ACCOMPLICE_ALT, MURDERER):
         raise GameError(f"Secret {request.secret} cannot be hidden once revealed")
     
+    # Guardar el estado de desgracia social ANTES de ocultar el secreto
+    was_in_social_disgrace = player.is_in_social_disgrace
+    
     try:
-        # NUEVO: Remover el �ndice de la lista de revelados
+        # NUEVO: Remover el índice de la lista de revelados
         player.revealed_secret_indexes[player_key].remove(secret_index)
         safe_flag_modified(player, "revealed_secret_indexes")
 
+        # Verificar si se remueve desgracia social (mismo chequeo que "And then there was one more...")
+        social_disgrace_removed = False
         if player.is_in_social_disgrace:
-            player.is_in_social_disgrace = False
-            await manager.broadcast(
-                game.id, 
-                {
-                    "event": "removed_social_disgrace", 
-                    "player_id": player.id,
-                    "player_name": player.name, 
-                    "game_id": game.id, 
-                    "message": f"{player.name} ya no se encuentra en desgracia social"
-                }
-            )
+            remaining_revealed = len(player.revealed_secret_indexes.get(player_key, []))
+            total_secrets = len(game.secretos_por_jugador.get(player_key, []))
+            
+            # Solo salir de desgracia si ahora tiene secretos sin revelar
+            if total_secrets == 0 or remaining_revealed < total_secrets:
+                player.is_in_social_disgrace = False
+                social_disgrace_removed = True
+                await manager.broadcast(
+                    game.id, 
+                    {
+                        "event": "removed_social_disgrace", 
+                        "player_id": player.id,
+                        "player_name": player.name, 
+                        "game_id": game.id, 
+                        "message": f"{player.name} ya no se encuentra en desgracia social"
+                    }
+                )
         
         await session.commit()
-        return HideSecretResponse(hidden_secret=request.secret, success=True)
+        return HideSecretResponse(
+            hidden_secret=request.secret, 
+            success=True,
+            was_in_social_disgrace=was_in_social_disgrace,
+            social_disgrace_removed=social_disgrace_removed
+        )
     except ValueError:
         raise GameError(f"Secret {request.secret} could not be hidden for player {request.player_id}")
 
