@@ -161,7 +161,16 @@ async def hide_secret_logic(request: HideSecretRequest, session: AsyncSession) -
 
         if player.is_in_social_disgrace:
             player.is_in_social_disgrace = False
-            await manager.broadcast(game.id, {"event": "removed_social_disgrace", "player_name": player.name, "game_id": game.id, "message": "El jugador ya no se encuentra en desgracia social"})
+            await manager.broadcast(
+                game.id, 
+                {
+                    "event": "removed_social_disgrace", 
+                    "player_id": player.id,
+                    "player_name": player.name, 
+                    "game_id": game.id, 
+                    "message": f"{player.name} ya no se encuentra en desgracia social"
+                }
+            )
         
         await session.commit()
         return HideSecretResponse(hidden_secret=request.secret, success=True)
