@@ -20,6 +20,8 @@ class HideSecretRequest(BaseModel):
 class HideSecretResponse(BaseModel):
     hidden_secret: str
     success: bool
+    was_in_social_disgrace: bool
+    social_disgrace_removed: bool
 
 class StealSecretRequest(BaseModel):
     game_id: str

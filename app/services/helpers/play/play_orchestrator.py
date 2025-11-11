@@ -124,22 +124,32 @@ async def orchestrate_play_set(session, request) -> PlaySetResponse:
                 
                 # Ejecutar efecto según la carta
                 try:
+
                     if first_type == "Mr Satterthwaite":
                         effect_result = effect_func(
                             game, player.id, target_player,
                             request.effect_secret_index, has_harley_quin=has_harley_quin
                         )
                     elif first_type in ["Tommy Beresford", "Tuppence Beresford"]:
-                        # Tommy y Tuppence no tienen parámetros especiales en su efecto,
-                        # pero si están juntos no son cancelables (lógica futura)
                         effect_result = effect_func(
                             game, player.id, target_player,
                             request.effect_secret_index
                         )
                         effect_result["has_partner"] = has_tommy and has_tuppence
                         effect_result["is_cancelable"] = not (has_tommy and has_tuppence)
+                    elif first_type == "Parker Pyne":
+                        effect_result = await effect_func(
+                            game, player.id, target_player,
+                            request.effect_secret_index,
+                            session
+                        )
+                    elif first_type in ["Hercule Poirot", "Miss Marple", "Lady Eileen 'Bundle' Brent"]:
+                        effect_result = effect_func(
+                            game, player.id, target_player,
+                            request.effect_secret_index
+                        )
+                        effect_result["effect"] = first_type
                     else:
-                        # Resto de efectos (Hercule, Miss Marple, Parker Pyne, Bundle)
                         effect_result = effect_func(
                             game, player.id, target_player,
                             request.effect_secret_index
