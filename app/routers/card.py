@@ -5,13 +5,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_session
 from app.services.card_service import draw_from_deck, tomar_carta, take_last_discarded_logic
-from app.services.helpers.events.devious import play_social_faux_pas_logic
+from app.services.helpers.events.devious import play_social_faux_pas_logic, reveal_secret_from_social_faux_pas_logic
 from app.services.exceptions import GameError
 from fastapi import HTTPException
 from app.schemas.card_schema import (DrawFromDeckRequest, DrawFromDeckResponse,
                                     DrawCardRequest, DrawCardResponse,
                                     LastDiscardedCardsResponse, LastDiscardedCardsRequest,
-                                    SocialFauxPasRequest, SocialFauxPasResponse)
+                                    SocialFauxPasRequest, SocialFauxPasResponse,
+                                    RevealSecretFromSocialFauxPasRequest, RevealSecretFromSocialFauxPasResponse)
 
 # Define el router
 router = APIRouter()
@@ -49,5 +50,14 @@ async def play_social_faux_pas(game_id: str, request: SocialFauxPasRequest, sess
     """Permite a un jugador jugar la carta 'Social Faux Pas' y forzar al objetivo a revelar un secreto."""
     try:
         return await play_social_faux_pas_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+
+#Ruta: Revelar secreto después de recibir Social Faux Pas
+@router.post("/{game_id}/card/reveal-secret-social-faux-pas", response_model=RevealSecretFromSocialFauxPasResponse, status_code=status.HTTP_200_OK)
+async def reveal_secret_social_faux_pas(game_id: str, request: RevealSecretFromSocialFauxPasRequest, session: AsyncSession = Depends(get_session)):
+    """Permite a un jugador revelar un secreto después de recibir 'Social Faux Pas' mediante Card Trade o Dead Card Folly."""
+    try:
+        return await reveal_secret_from_social_faux_pas_logic(request, session)
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))

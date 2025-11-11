@@ -107,6 +107,8 @@ async def effect_dead_card_folly(
             # Ejecutar intercambio
             length = len(players_id)
             exchanged_cards = []
+            social_faux_pas_receivers = []  # Rastrear quién recibió Social Faux Pas
+            
             for player_id in players_id:
                 hand = hands.get(player_id)
                 if not hand:
@@ -131,11 +133,33 @@ async def effect_dead_card_folly(
                 hands[target_id].cards.append(aux)
                 safe_flag_modified(hand, "cards")
                 exchanged_cards.append({"from": player_id, "to": target_id, "card": aux})
+                
+                # Detectar si la carta intercambiada es Social Faux Pas
+                if aux == "Social Faux Pas" or aux == "Social Faux Pass":
+                    social_faux_pas_receivers.append({
+                        "player_id": target_id,
+                        "from_player_id": player_id
+                    })
 
             # Limpiar estado
             game.dead_card_folly_state = {}
             safe_flag_modified(game, "dead_card_folly_state")
             await session.commit()
+            
+            # Notificar a los jugadores que recibieron Social Faux Pas
+            for receiver_info in social_faux_pas_receivers:
+                receiver_player = await session.get(Player, receiver_info["player_id"])
+                sender_player = await session.get(Player, receiver_info["from_player_id"])
+                if receiver_player and sender_player:
+                    await manager.broadcast(game.id, {
+                        "event": "social_faux_pas_received",
+                        "player_id": receiver_player.id,
+                        "player_name": receiver_player.name,
+                        "from_player_id": sender_player.id,
+                        "from_player_name": sender_player.name,
+                        "source": "Dead Card Folly",
+                        "message": f"{receiver_player.name} recibió 'Social Faux Pas' de {sender_player.name} mediante Dead Card Folly"
+                    })
             
             # BROADCAST para que todos actualicen sus manos
             await manager.broadcast(game.id, {
@@ -184,6 +208,8 @@ async def effect_dead_card_folly(
     if extra_data.get("phase") == "card_swap":
         length = len(players_id)
         exchanged_cards = []
+        social_faux_pas_receivers = []  # Rastrear quién recibió Social Faux Pas
+        
         for player_id in players_id:
             hand = hands.get(player_id)
             if not hand:
@@ -212,8 +238,31 @@ async def effect_dead_card_folly(
             hands[target_id].cards.append(aux)
             safe_flag_modified(hand, "cards")
             exchanged_cards.append({"from": player_id, "to": target_id, "card": aux})
+            
+            # Detectar si la carta intercambiada es Social Faux Pas
+            if aux == "Social Faux Pas" or aux == "Social Faux Pass":
+                social_faux_pas_receivers.append({
+                    "player_id": target_id,
+                    "from_player_id": player_id
+                })
 
         await session.commit()
+        
+        # Notificar a los jugadores que recibieron Social Faux Pas
+        for receiver_info in social_faux_pas_receivers:
+            receiver_player = await session.get(Player, receiver_info["player_id"])
+            sender_player = await session.get(Player, receiver_info["from_player_id"])
+            if receiver_player and sender_player:
+                await manager.broadcast(game.id, {
+                    "event": "social_faux_pas_received",
+                    "player_id": receiver_player.id,
+                    "player_name": receiver_player.name,
+                    "from_player_id": sender_player.id,
+                    "from_player_name": sender_player.name,
+                    "source": "Dead Card Folly",
+                    "message": f"{receiver_player.name} recibió 'Social Faux Pas' de {sender_player.name} mediante Dead Card Folly"
+                })
+        
         return {
             "phase": "card_swap",
             "message": "Todas las cartas han sido intercambiadas correctamente",

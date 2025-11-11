@@ -9,7 +9,12 @@ from app.models.hand_model import Hand
 from app.services.exceptions import GameError
 from app.utils.sqlalchemy_safe import safe_flag_modified
 from app.utils.websockets_manager import manager
-from app.schemas.card_schema import SocialFauxPasRequest, SocialFauxPasResponse
+from app.schemas.card_schema import (
+    SocialFauxPasRequest, 
+    SocialFauxPasResponse,
+    RevealSecretFromSocialFauxPasRequest,
+    RevealSecretFromSocialFauxPasResponse
+)
 
 
 def _get_card_name(raw_card: object) -> str | None:
@@ -109,4 +114,82 @@ async def play_social_faux_pas_logic(request, session: AsyncSession) -> SocialFa
         player_id=player.id,
         target_id=target.id,
         revealed_card_id=_get_card_name(revealed_card)
+    )
+
+
+async def reveal_secret_from_social_faux_pas_logic(
+    request: RevealSecretFromSocialFauxPasRequest, 
+    session: AsyncSession
+) -> RevealSecretFromSocialFauxPasResponse:
+    """
+    Maneja la revelación de un secreto cuando el jugador recibe 'Social Faux Pas'
+    mediante Card Trade o Dead Card Folly.
+    """
+    result = await session.execute(select(Game).where(Game.id == request.game_id))
+    game = result.scalars().first()
+
+    if not game:
+        raise GameError(f"Partida con ID {request.game_id} no encontrada", code=404)
+
+    # Obtener jugador
+    player = await session.get(Player, request.player_id)
+    if not player:
+        raise GameError(f"Jugador con ID {request.player_id} no encontrado", code=404)
+
+    # Validar que el jugador tenga secretos
+    player_key = str(player.id)
+    secretos_jugador = game.secretos_por_jugador.get(player_key, [])
+    if not secretos_jugador:
+        raise GameError("El jugador no tiene secretos para revelar", code=400)
+
+    # Validar índice del secreto
+    if request.secret_index < 0 or request.secret_index >= len(secretos_jugador):
+        raise GameError("Índice de secreto inválido", code=400)
+
+    # Verificar que el secreto no esté ya revelado
+    revealed_indexes = player.revealed_secret_indexes.get(player_key, [])
+    if request.secret_index in revealed_indexes:
+        raise GameError("Este secreto ya está revelado", code=400)
+
+    # Revelar el secreto
+    revealed_secret = secretos_jugador[request.secret_index]
+    revealed_indexes.append(request.secret_index)
+    player.revealed_secret_indexes[player_key] = revealed_indexes
+    safe_flag_modified(player, "revealed_secret_indexes")
+
+    # Verificar si entra en desgracia social
+    entered_social_disgrace = False
+    if len(revealed_indexes) == len(secretos_jugador) and len(secretos_jugador) > 0:
+        player.is_in_social_disgrace = True
+        entered_social_disgrace = True
+        
+        # Broadcast evento de desgracia social
+        await manager.broadcast(game.id, {
+            "event": "social_disgrace_entered",
+            "player_id": player.id,
+            "player_name": player.name,
+            "game_id": game.id,
+            "message": f"{player.name} ha entrado en desgracia social",
+            "secret": "Social Disgrace",
+            "isSocialDisgrace": True
+        })
+
+    await session.commit()
+
+    # Broadcast del secreto revelado
+    await manager.broadcast(game.id, {
+        "event": "secret_revealed",
+        "player_id": player.id,
+        "player_name": player.name,
+        "secret": revealed_secret,
+        "secret_index": request.secret_index,
+        "source": "Social Faux Pas",
+        "message": f"{player.name} reveló un secreto debido a 'Social Faux Pas'"
+    })
+
+    return RevealSecretFromSocialFauxPasResponse(
+        success=True,
+        player_id=player.id,
+        revealed_secret=revealed_secret,
+        entered_social_disgrace=entered_social_disgrace
     )

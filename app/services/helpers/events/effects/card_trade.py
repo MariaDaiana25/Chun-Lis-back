@@ -8,6 +8,7 @@ from app.models.hand_model import Hand
 
 from app.services.exceptions import GameError
 from app.utils.sqlalchemy_safe import safe_flag_modified
+from app.utils.websockets_manager import manager
 
 async def effect_card_trade(
     game: Game,
@@ -64,6 +65,29 @@ async def effect_card_trade(
         # Marcar ambas manos como modificadas para SQLAlchemy
         safe_flag_modified(hand, "cards")
         safe_flag_modified(target_hand, "cards")
+
+        # Detectar si se intercambió "Social Faux Pas" y notificar al receptor
+        if card_from_player == "Social Faux Pas" or card_from_player == "Social Faux Pass":
+            await manager.broadcast(game.id, {
+                "event": "social_faux_pas_received",
+                "player_id": target_player.id,
+                "player_name": target_player.name,
+                "from_player_id": player.id,
+                "from_player_name": player.name,
+                "source": "Card Trade",
+                "message": f"{target_player.name} recibió 'Social Faux Pas' de {player.name} mediante Card Trade"
+            })
+        
+        if card_from_target == "Social Faux Pas" or card_from_target == "Social Faux Pass":
+            await manager.broadcast(game.id, {
+                "event": "social_faux_pas_received",
+                "player_id": player.id,
+                "player_name": player.name,
+                "from_player_id": target_player.id,
+                "from_player_name": target_player.name,
+                "source": "Card Trade",
+                "message": f"{player.name} recibió 'Social Faux Pas' de {target_player.name} mediante Card Trade"
+            })
 
     except IndexError:
         raise GameError("Error de índices durante el intercambio", code=500)

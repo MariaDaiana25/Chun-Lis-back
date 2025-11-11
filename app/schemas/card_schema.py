@@ -44,3 +44,14 @@ class SocialFauxPasResponse(BaseModel):
     player_id: int
     target_id: int
     revealed_card_id: str
+
+class RevealSecretFromSocialFauxPasRequest(BaseModel):
+    game_id: str
+    player_id: int
+    secret_index: int
+
+class RevealSecretFromSocialFauxPasResponse(BaseModel):
+    success: bool
+    player_id: int
+    revealed_secret: str
+    entered_social_disgrace: bool

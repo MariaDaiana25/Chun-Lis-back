@@ -11,11 +11,12 @@ Exporta la función principal `orchestrate_event` como punto de entrada único.
 """
 from .event_orchestrator import orchestrate_event
 from .event_utils import EVENT_CARDS, NOT_SO_FAST
-from .devious import play_social_faux_pas_logic
+from .devious import play_social_faux_pas_logic, reveal_secret_from_social_faux_pas_logic
 
 __all__ = [
     "orchestrate_event",
     "EVENT_CARDS",
     "NOT_SO_FAST",
-    "play_social_faux_pas_logic"
+    "play_social_faux_pas_logic",
+    "reveal_secret_from_social_faux_pas_logic"
 ]
