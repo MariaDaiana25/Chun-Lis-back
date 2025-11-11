@@ -27,6 +27,13 @@ class MockPlayer:
         self.game_id = game_id
 
 
+class MockHand:
+    def __init__(self, player_id, game_id, cards=None):
+        self.player_id = player_id
+        self.game_id = game_id
+        self.cards = cards if cards is not None else ["C1", "C2", "C3", "C4", "C5", "C6"]
+
+
 class MockGame:
     def __init__(self, id, started, max_players, turn_order=None, current_turn_index=0, turn_phase="discard_and_end_turn", discard_pile=None):
         self.id = id
@@ -62,11 +69,18 @@ async def test_end_turn_success():
     
     request = EndTurnRequest(player_id=1, game_id="game1")  # Ana termina su turno
     
+    # Mock de la mano
+    hand1 = MockHand(player_id=1, game_id="game1", cards=["C1", "C2", "C3", "C4", "C5", "C6"])
+    
     # Mock de la sesión
     mock_session = AsyncMock()
-    mock_result = MagicMock()
-    mock_result.scalars.return_value.first.return_value = game
-    mock_session.execute.return_value = mock_result
+    mock_result_game = MagicMock()
+    mock_result_game.scalars.return_value.first.return_value = game
+    mock_result_hand = MagicMock()
+    mock_result_hand.scalars.return_value.first.return_value = hand1
+    
+    # Configurar execute para retornar diferentes resultados según la query
+    mock_session.execute.side_effect = [mock_result_game, mock_result_hand]
     mock_session.get.return_value = player1
     mock_session.commit = AsyncMock()
     
@@ -242,11 +256,18 @@ async def test_end_turn_cycle_back_to_first_player():
     
     request = EndTurnRequest(player_id=2, game_id="game1")  # Bruno termina su turno
     
+    # Mock de la mano
+    hand2 = MockHand(player_id=2, game_id="game1", cards=["C1", "C2", "C3", "C4", "C5", "C6"])
+    
     # Mock de la sesión
     mock_session = AsyncMock()
-    mock_result = MagicMock()
-    mock_result.scalars.return_value.first.return_value = game
-    mock_session.execute.return_value = mock_result
+    mock_result_game = MagicMock()
+    mock_result_game.scalars.return_value.first.return_value = game
+    mock_result_hand = MagicMock()
+    mock_result_hand.scalars.return_value.first.return_value = hand2
+    
+    # Configurar execute para retornar diferentes resultados según la query
+    mock_session.execute.side_effect = [mock_result_game, mock_result_hand]
     mock_session.get.return_value = player2
     mock_session.commit = AsyncMock()
     

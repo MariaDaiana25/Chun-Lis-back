@@ -7,11 +7,13 @@ class JoinGameRequest(BaseModel):
     # Antes: player_name: str  # Creaba nuevos jugadores cada vez
     # Ahora: player_id: int    # Usa jugadores ya registrados
     player_id: int
+    password: str | None = None  # Contraseña opcional para unirse a partidas privadas
 
 class GameCreateRequest(BaseModel):
     player_id: int  # El jugador que crea la partida (se convierte en host)
     max_players: int
     private: bool = False  # Siempre pública
+    password: str | None = None  # Contraseña opcional para partidas privadas
 
 class GameCreateResponse(BaseModel):
     id: str
@@ -135,6 +137,15 @@ class PlaySetRequest(BaseModel):
     game_id: str | None = None
     card_ids: list[str]
     target_set_index: int | None = None
+    # Campos para efectos de detectives (Poirot, Miss Marple, etc.)
+    effect_target_player_id: int | None = None  # ID del jugador objetivo del efecto
+    effect_secret_index: int | None = None  # Índice del secreto a revelar/robar
+    # Opcional: preferencia de dónde reponer cartas después de jugar.
+    # Valores válidos: 'deck' (mazo principal), 'draft' (draft) o una lista como
+    # ['deck','draft'] para indicar orden por carta (permite mezclar). Si no se envía,
+    # se usa el comportamiento por defecto: intentar del mazo principal y luego del draft.
+    # Nota: la API soporta opciones para reponer la mano, pero en este endpoint
+    # preferimos no mostrarlas aquí: para reponer, usá los endpoints de draw manualmente.
 
 
 class PlaySetResponse(BaseModel):
@@ -148,6 +159,9 @@ class StealSetRequest(BaseModel):
     player_id: int  # ID del jugador que roba
     target_player_id: int  # ID del jugador al que se le roba
     set_index: int  # Índice del set a robar (en game.played_sets)
+    # Fuente para reponer la mano después de robar: 'deck', 'draft' o lista mezclada ['deck','draft']
+    # (Las opciones de reponer se manejan vía endpoints de draw manual; no están incluidas
+    # en este esquema para mantener la UI de juego simple.)
 
 
 class StealSetResponse(BaseModel):
@@ -155,3 +169,54 @@ class StealSetResponse(BaseModel):
     message: str
     played_sets: list[dict] | None = None
     player_hand: list[str] | None = None
+
+
+class SelectTargetRequest(BaseModel):
+    game_id: str
+    player_id: int
+    target_id: int
+    
+class SelectTargetResponse(BaseModel):
+    succes: bool 
+    player_id: int
+    target_id: int
+
+
+class QuitGameLobbyRequest(BaseModel):
+    player_id: int
+    game_id: str
+
+class QuitGameLobbyResponse(BaseModel):
+    success: bool
+
+class CancelGameLobbyRequest(BaseModel):
+    host_id: int
+    game_id: str
+
+class CancelGameLobbyResponse(BaseModel):
+    success: bool
+    
+class SocialDisgraceRequest(BaseModel):
+   game_id: str
+   player_id : int
+   card_played: str | None = None
+  
+class SocialDisgraceResponse(BaseModel):
+   player_id: int
+   social_disgrace: bool
+
+
+# --- Active Games: Obtener partidas activas de un jugador ---
+class ActiveGameRequest(BaseModel):
+    player_id: int
+
+class ActiveGameInfo(BaseModel):
+    game_id: str
+    host_id: int | None = None
+    started: bool
+    max_players: int
+    player_count: int
+    
+class ActiveGameResponse(BaseModel):
+    player_id: int
+    active_games: list[ActiveGameInfo]

@@ -17,6 +17,7 @@ class Game(Base):
     finished = Column(Boolean, default=False)  # Indica si la partida terminó
     max_players = Column(Integer)
     private = Column(Boolean, default=False)
+    password = Column(String(255), nullable=True)  # Contraseña opcional para partidas privadas
     
     host_id = Column(Integer, nullable=True)  # ID del anfitrión (sin FK para evitar referencia circular)
 
@@ -41,7 +42,19 @@ class Game(Base):
 
     table_cards = Column(MutableList.as_mutable(JSON), default=list)
 
+    # Campos para manejo de detectives que solicitan revelación
+    current_target_player_id = Column(Integer, nullable=True)  # ID del jugador objetivo seleccionado
+    pending_detective_set = Column(MutableDict.as_mutable(JSON), default=dict)  # Set detective pendiente de ejecutar
+
+    # Campo para Dead Card Folly: guardar selecciones de cartas pendientes
+    # Estructura: {"direction": "left"|"right", "card_selections": {player_id: card_index}}
+    dead_card_folly_state = Column(MutableDict.as_mutable(JSON), default=dict)
+    
+    # Campo para Point your Suspicions: guardar votos pendientes
+    # Estructura: {"votes": {player_id: voted_player_id}, "total_players": int, "card_player_id": int}
+    point_your_suspicions_state = Column(MutableDict.as_mutable(JSON), default=dict)
+
     #TODO: mazo, draft
-    players = relationship("Player", back_populates="game", cascade="all, delete-orphan")
+    players = relationship("Player", back_populates="game")
     #Es una lista con todas las manos (cartas) que están en este juego.
     hands = relationship("Hand", back_populates="game")

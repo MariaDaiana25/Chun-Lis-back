@@ -5,7 +5,8 @@ from pydantic import BaseModel
 class RevealSecretRequest(BaseModel):
     player_id: int
     game_id: str
-    secret: str
+    secret: Optional[str] = None
+    secret_index: Optional[int] = None
 
 class RevealSecretResponse(BaseModel):
     revealed_secret: Optional[str] = None
@@ -18,4 +19,14 @@ class HideSecretRequest(BaseModel):
 
 class HideSecretResponse(BaseModel):
     hidden_secret: str
+    success: bool
+
+class StealSecretRequest(BaseModel):
+    game_id: str
+    secret_index: int
+    destination_player: int
+    origin_player: int
+
+class StealSecretResponse(BaseModel):
+    stolen_secret: str
     success: bool

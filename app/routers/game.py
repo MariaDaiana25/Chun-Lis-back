@@ -7,28 +7,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.schemas import (
     JoinGameRequest,
     GameStateResponse,
-    StartGameRequest,
-    StartGameResponse,
-    EndTurnResponse,
-    EndTurnRequest,
-    GameCreateRequest,
-    GameCreateResponse,
+    StartGameRequest,StartGameResponse,
+    EndTurnResponse,EndTurnRequest,
+    GameCreateRequest,GameCreateResponse,
     TurnInfoResponse,
-    PassActionRequest,
-    PassActionResponse,
-    GetDeckTopRequest,
-    GetDeckTopResponse,
+    PassActionRequest,PassActionResponse,
+    GetDeckTopRequest,GetDeckTopResponse,
     PlaySetRequest,
-    StealSetRequest,
-    StealSetResponse,
-    TakeDraftCardRequest,
-    TakeDraftCardResponse,
+    StealSetRequest,StealSetResponse,
+    TakeDraftCardRequest,TakeDraftCardResponse,
+    SelectTargetResponse, SelectTargetRequest,
+    QuitGameLobbyRequest, QuitGameLobbyResponse,
+    CancelGameLobbyRequest, CancelGameLobbyResponse,
+    SocialDisgraceResponse, SocialDisgraceRequest
 )
 
 
 from app.schemas.deck_schema import DeckResponse
 
 from app.services.game_service import (
+    cancel_game_lobby_logic,
     get_deck_top_cards_logic,
     join_game_logic,
     list_games_logic,
@@ -42,8 +40,10 @@ from app.services.game_service import (
     play_set_logic,  # Added missing import
     get_played_sets_logic,
     steal_set_logic,
-    take_card_from_draft_logic
-    )
+    take_card_from_draft_logic,
+    select_target_player_logic,
+    quit_game_lobby_logic,
+    manage_social_disgrace_logic)
 from app.utils.websockets_manager import manager
 from app.db.database import get_session
 from app.models.game_model import Game
@@ -130,17 +130,50 @@ async def get_secretos(game_id: str, player_id: int = Query(..., description="ID
     game = result.scalars().first()
     if not game:
         return {"error": "Partida no encontrada"}
+    
+    # Obtener el jugador para acceder a revealed_secret_indexes
+    player_result = await session.execute(select(Player).where(Player.game_id == game_id, Player.id == player_id))
+    player = player_result.scalars().first()
+    
     secretos = game.secretos_por_jugador
     secrets = secretos.get(str(player_id)) if secretos else None
     if secrets is None:
         return {"error": "Secreto no encontrado para el jugador"}
-    return {"secrets": secrets}
+    
+    # Obtener índices revelados del jugador
+    revealed_indexes = []
+    if player and hasattr(player, 'revealed_secret_indexes') and player.revealed_secret_indexes:
+        revealed_indexes = player.revealed_secret_indexes.get(str(player_id), [])
+    
+    print(f"🔍 GET /secretos - Player {player_id}: revealed_indexes = {revealed_indexes}")
+    
+    return {
+        "secrets": secrets,
+        "revealed_secret_indexes": revealed_indexes
+    }
 
 # 10. Finalizar Partida
 @router.post("/{game_id}/finish-game", status_code=status.HTTP_200_OK)
 async def finish_game(game_id: str, session: AsyncSession = Depends(get_session)):
+    """
+    Endpoint para finalizar el juego.
+    El frontend debe llamar este endpoint cuando esté listo (ej: después de mostrar animaciones).
+    """
     try:
-        return await finish_game_logic(game_id, session)
+        result = await finish_game_logic(game_id, session)
+        
+        # Solo hacer broadcast si el juego realmente finalizó
+        if result.get("success", False):
+            # Broadcast del resultado final a todos los jugadores
+            await manager.broadcast(game_id, {
+                "event": "game_finished",
+                "success": True,
+                "winner": result.get("winner"),
+                "reason": result.get("reason"),
+                "message": result.get("message")
+            })
+        
+        return result
     except GameError as e:
         raise HTTPException(status_code=e.code, detail=str(e))
 
@@ -250,15 +283,63 @@ async def steal_set(game_id: str, request: StealSetRequest, session: AsyncSessio
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+#16. Seleccionar Jugador para una acción
+@router.post("/{game_id}/action/select-player", response_model=SelectTargetResponse, status_code=status.HTTP_200_OK)
+async def select_target_player(game_id: str, request: SelectTargetRequest, session: AsyncSession = Depends(get_session)):
+    """Permite a un jugador seleccionar otro para realizar un efecto"""
+    try:
+        return await select_target_player_logic(request,session)
+    except GameError as e:
+        if getattr(e, "data", None):
+            content = {"message": str(e)}
+            try:
+                content.update(e.data)
+            except Exception:
+                pass
+            return JSONResponse(status_code=e.code, content=content)
+        raise HTTPException(status_code=e.code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+    
+    
+#17. Manejar estado de Desgracia Social
+    #Entrar en Desgracia Social
+@router.post("/{game_id}/social-disgrace/enter", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
+async def enter_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
+    """Permite que un jugador entre en desgracia social."""
+    try:
+        request.game_id = game_id
+        return await manage_social_disgrace_logic("Enter", request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+
+    #Salir de Desgracia Social
+@router.post("/{game_id}/social-disgrace/leave", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
+async def leave_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
+    """Permite que un jugador salga de desgracia social."""
+    try:
+        request.game_id = game_id
+        return await manage_social_disgrace_logic("Exit", request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+
+    #Jugar en Desgracia Social
+@router.post("/{game_id}/social-disgrace/play", response_model=SocialDisgraceResponse, status_code=status.HTTP_200_OK)
+async def play_in_social_disgrace(game_id: str, request: SocialDisgraceRequest, session: AsyncSession = Depends(get_session)):
+    """Permite jugar una carta en desgracia social (solo 'Not So Fast')."""
+    try:
+        request.game_id = game_id
+        return await manage_social_disgrace_logic("Play", request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
 
 
-# 16. Websocket
+
+# 18. Websocket
 @router.websocket("/ws/{game_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Query(...)):
-    import logging
-    logging.warning(f"WebSocket intento de conexión: game_id={game_id}, name='{name}'")
     if not name or not name.strip() or name == "Anon":
-        logging.error(f"Conexión rechazada: nombre inválido ('{name}')")
         await websocket.close(code=403)
         return
     await manager.connect(game_id, websocket, player_name = name)
@@ -267,4 +348,20 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, name: str = Que
             await websocket.receive_text() #mantiene la conexión abierta
     except WebSocketDisconnect:
         manager.disconnect(game_id, websocket)
-        logging.info(f"Limpieza de WebSocket completada para {name}")
+
+@router.post("/{game_id}/leave", response_model=QuitGameLobbyResponse, status_code=status.HTTP_200_OK)
+async def quit_game_lobby(player_id:int, game_id:str, session: AsyncSession = Depends(get_session))-> QuitGameLobbyResponse:
+    try:
+        request = QuitGameLobbyRequest(player_id=player_id, game_id=game_id)
+        return await quit_game_lobby_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+    
+@router.post("/{game_id}/cancel", response_model=CancelGameLobbyResponse, status_code=status.HTTP_200_OK)
+async def cancel_game_lobby(host_id:int, game_id:str, session: AsyncSession = Depends(get_session))-> CancelGameLobbyResponse:
+    try:
+        request = CancelGameLobbyRequest(host_id=host_id, game_id=game_id)
+        return await cancel_game_lobby_logic(request, session)
+    except GameError as e:
+        raise HTTPException(status_code=e.code, detail=str(e))
+

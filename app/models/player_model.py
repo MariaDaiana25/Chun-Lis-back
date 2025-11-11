@@ -11,12 +11,12 @@ class Player(Base):
     avatar = Column(Text, nullable=True)
 
     revealed_secrets = Column(MutableDict.as_mutable(JSON), default=dict)
+    revealed_secret_indexes = Column(MutableDict.as_mutable(JSON), default=dict)
     is_in_social_disgrace = Column(Boolean, default=False)
     forever_disgraced = Column(Boolean, default=False)
 
+    game_id = Column(String(50), ForeignKey("games.id", ondelete="SET NULL"), nullable=True)
 
-    game_id = Column(String(50), ForeignKey("games.id"), nullable=True)
-    
     # Relaciones
     game = relationship("Game", back_populates="players")
     hand = relationship("Hand", back_populates="player", uselist=False)

@@ -32,6 +32,10 @@ Documentación Interactiva SWAGGER: http://127.0.0.1:8000/docs
 
 ## **Como correr TESTS **
 
-Navegar hasta la carpeta app/tests
+pytest app/tests
 
-pytest tests/test*join_game.py (test*{funcionalidad})
+## **Cómo medir COVERAGE de los tests **
+
+Ejecuta los tests con coverage desde la raíz del proyecto:
+
+pytest --cov=app
