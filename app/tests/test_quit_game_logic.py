@@ -18,7 +18,7 @@ from app.services.exceptions import GameError
 
 from app.services.game_service import quit_game_lobby_logic
 from app.schemas.schemas import QuitGameLobbyRequest, QuitGameLobbyResponse
-from app.tests.test_reveal_secret_logic import make_session_for_game_and_player
+from app.tests.unit.secret.test_reveal_secret_logic import make_session_for_game_and_player
 
 def make_request(player_id: int, game_id: int) -> QuitGameLobbyRequest:
     return QuitGameLobbyRequest(player_id=player_id, game_id=game_id)
