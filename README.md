@@ -5,7 +5,7 @@
 
 API REST del juego de cartas **Agatha Christie: Death on the Cards**, desarrollada en equipo. Gestiona la lógica de negocio del juego, los endpoints, la persistencia de datos y la validación mediante pruebas automatizadas con medición de cobertura.
 
-* **Repositorio Frontend:** [Ver repositorio de Frontend](PEGAR_LINK_AQUI)
+* **Repositorio Frontend:** [Ver repositorio de Frontend](https://github.com/MariaDaiana25/Chun-Lis-front)
 
 ## Tecnologías y herramientas
 
